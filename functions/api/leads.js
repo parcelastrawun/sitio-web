@@ -44,23 +44,19 @@ export async function onRequestGet(context) {
       `SELECT id, proyecto_id, nombre, email, telefono, numero_lote, mensaje, origen, accion_origen,
               vendedor_referido_email, created_at
        FROM leads
-       WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+       WHERE proyecto_id = 1
        ORDER BY id DESC
        LIMIT 200`
-    )
-      .bind(proyectoId)
-      .all();
+    ).all();
     return jsonResponse({ leads: result.results || [], proyecto_id: proyectoId });
   } catch {
     const result = await env.DB.prepare(
       `SELECT id, proyecto_id, nombre, email, telefono, numero_lote, mensaje, origen, created_at
        FROM leads
-       WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+       WHERE proyecto_id = 1
        ORDER BY id DESC
        LIMIT 200`
-    )
-      .bind(proyectoId)
-      .all();
+    ).all();
     return jsonResponse({ leads: result.results || [], proyecto_id: proyectoId });
   }
 }

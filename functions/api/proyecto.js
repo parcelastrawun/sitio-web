@@ -101,11 +101,11 @@ export async function onRequestGet(context) {
         await env.DB.prepare(
           `UPDATE parcelas
            SET estado = 'Disponible', fecha_reserva = NULL, updated_at = ?
-           WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+           WHERE proyecto_id = 1
              AND estado = 'Reservado'
              AND COALESCE(fecha_reserva, updated_at) < ?`
         )
-          .bind(nowIso, proyectoId, expirationCutoffIso)
+          .bind(nowIso, expirationCutoffIso)
           .run();
       } catch {
         // Ignorar si columnas opcionales no aplican
@@ -115,11 +115,9 @@ export async function onRequestGet(context) {
     let parcelasResult = await env.DB.prepare(
       `SELECT *
        FROM parcelas
-       WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+       WHERE proyecto_id = 1
        ORDER BY CAST(numero_lote AS INTEGER) ASC, numero_lote ASC`
-    )
-      .bind(proyectoId)
-      .all();
+    ).all();
 
     if (proyectoId === 1 && (!parcelasResult.results || parcelasResult.results.length === 0)) {
       const fallbackParcelas = await env.DB.prepare(
@@ -181,11 +179,9 @@ export async function onRequestGet(context) {
       const avancesResult = await env.DB.prepare(
         `SELECT *
          FROM avances_obra
-         WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+         WHERE proyecto_id = 1
          ORDER BY orden ASC, id ASC`
-      )
-        .bind(proyectoId)
-        .all();
+      ).all();
       avances = (avancesResult.results || []).map((row, idx) => ({
         ...row,
         id: String(row.id ?? idx + 1),
@@ -203,10 +199,8 @@ export async function onRequestGet(context) {
     let documentosLegales = [];
     try {
       const docsResult = await env.DB.prepare(
-        `SELECT * FROM documentos_legales WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
-      )
-        .bind(proyectoId)
-        .all();
+        `SELECT * FROM documentos_legales WHERE proyecto_id = 1`
+      ).all();
       documentosLegales = (docsResult.results || []).map((row) => ({
         tipo_doc: String(row.tipo_doc || ''),
         titulo: String(row.titulo || ''),
