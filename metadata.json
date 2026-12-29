@@ -1,0 +1,8 @@
+{
+  "name": "Parcelas Trawün",
+  "description": "Plano interactivo de parcelas georreferenciadas con estado de disponibilidad, precios en tiempo real y sincronización GeoJSON.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,15 @@
+name = "parcelas-trawun"
+pages_build_output_dir = "dist"
+compatibility_date = "2024-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "parcelas-trawun-db"
+database_id = "4a086ee0-1bb2-4411-9e00-b75d55af49ca"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "paracelatrawun-media"
+
+[ai]
+binding = "AI"

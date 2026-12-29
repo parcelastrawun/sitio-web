@@ -1,0 +1,140 @@
+[
+  {
+    "id": 1,
+    "nombre": "Clásico Bosque",
+    "es_personalizado": 0,
+    "config": {
+      "colors": {
+        "primary": "#2D6A4F",
+        "accent": "#D97706",
+        "bg": "#FAFAF9",
+        "surface": "#FFFFFF",
+        "text": "#18181B",
+        "marqueeBg": "#18181B",
+        "marqueeText": "#FFFFFF",
+        "huinchaBg": "#2D6A4F",
+        "huinchaText": "#FFFFFF",
+        "huinchaBtnBg": "#FBBF24",
+        "huinchaBtnText": "#18181B",
+        "chatHeaderBg": "#2D6A4F",
+        "visitasBtnBg": "#FFFFFF",
+        "visitasBtnText": "#2D6A4F"
+      },
+      "hero_image_url": "",
+      "marquee_text": ""
+    },
+    "created_at": "2026-12-29T18:48:45.747Z",
+    "updated_at": "2026-12-29T18:48:45.747Z"
+  },
+  {
+    "id": 2,
+    "nombre": "Costa Atardecer",
+    "es_personalizado": 0,
+    "config": {
+      "colors": {
+        "primary": "#1E3A8A",
+        "accent": "#F59E0B",
+        "bg": "#F8FAFC",
+        "surface": "#FFFFFF",
+        "text": "#0F172A",
+        "marqueeBg": "#0F172A",
+        "marqueeText": "#FFFFFF",
+        "huinchaBg": "#1E3A8A",
+        "huinchaText": "#FFFFFF",
+        "huinchaBtnBg": "#F59E0B",
+        "huinchaBtnText": "#FFFFFF",
+        "chatHeaderBg": "#1E3A8A",
+        "visitasBtnBg": "#FFFFFF",
+        "visitasBtnText": "#1E3A8A"
+      },
+      "hero_image_url": "",
+      "marquee_text": ""
+    },
+    "created_at": "2026-12-29T18:48:45.747Z",
+    "updated_at": "2026-12-29T18:48:45.747Z"
+  },
+  {
+    "id": 3,
+    "nombre": "Elegancia Minimal",
+    "es_personalizado": 0,
+    "config": {
+      "colors": {
+        "primary": "#18181B",
+        "accent": "#10B981",
+        "bg": "#F4F4F5",
+        "surface": "#FFFFFF",
+        "text": "#09090B",
+        "marqueeBg": "#09090B",
+        "marqueeText": "#FFFFFF",
+        "huinchaBg": "#18181B",
+        "huinchaText": "#FFFFFF",
+        "huinchaBtnBg": "#10B981",
+        "huinchaBtnText": "#FFFFFF",
+        "chatHeaderBg": "#18181B",
+        "visitasBtnBg": "#FFFFFF",
+        "visitasBtnText": "#18181B"
+      },
+      "hero_image_url": "",
+      "marquee_text": ""
+    },
+    "created_at": "2026-12-29T18:48:45.747Z",
+    "updated_at": "2026-12-29T18:48:45.747Z"
+  },
+  {
+    "id": 4,
+    "nombre": "Tierra & Cobre",
+    "es_personalizado": 0,
+    "config": {
+      "colors": {
+        "primary": "#9A3412",
+        "accent": "#D97706",
+        "bg": "#FFF7ED",
+        "surface": "#FFFFFF",
+        "text": "#431407",
+        "marqueeBg": "#431407",
+        "marqueeText": "#FFFFFF",
+        "huinchaBg": "#9A3412",
+        "huinchaText": "#FFFFFF",
+        "huinchaBtnBg": "#FDBA74",
+        "huinchaBtnText": "#431407",
+        "chatHeaderBg": "#9A3412",
+        "visitasBtnBg": "#FFFFFF",
+        "visitasBtnText": "#9A3412"
+      },
+      "hero_image_url": "",
+      "marquee_text": ""
+    },
+    "created_at": "2026-12-29T18:48:45.747Z",
+    "updated_at": "2026-12-29T18:48:45.747Z"
+  },
+  {
+    "id": 5,
+    "nombre": "Parcelas Trawun",
+    "es_personalizado": 1,
+    "config": {
+      "colors": {
+        "primary": "#005B94",
+        "primaryText": "#FFFFFF",
+        "accent": "#005B94",
+        "bg": "#F4F4F5",
+        "headerBg": "#FFFFFF",
+        "surface": "#FFFFFF",
+        "text": "#09090B",
+        "textMuted": "#57534E",
+        "marqueeBg": "#005B94",
+        "marqueeText": "#FFFFFF",
+        "huinchaBg": "#18181B",
+        "huinchaText": "#FFFFFF",
+        "huinchaBtnBg": "#005B94",
+        "huinchaBtnText": "#FFFFFF",
+        "chatHeaderBg": "#18181B",
+        "visitasBtnBg": "#FFFFFF",
+        "visitasBtnText": "#57534E"
+      },
+      "hero_image_url": "/src/assets/images/hero_pichilemu_coast_1797440650210.jpg",
+      "marquee_text": "Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Sector Trawün"
+    },
+    "created_at": "2026-12-29T18:50:16.921Z",
+    "updated_at": "2026-12-29T19:11:50.667Z"
+  }
+]
