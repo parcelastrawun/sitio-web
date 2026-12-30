@@ -16,6 +16,7 @@ import {
   LogOut,
   MapPin,
   Plus,
+  Search,
   Tags,
   Trash2,
   Unlock,
@@ -65,10 +66,7 @@ import {
 } from '../utils/parcelFilters';
 import { buildSellerReferralLink } from '../utils/referral';
 import { getReservationStatus } from '../utils/reservations';
-import {
-  detectNearbyPuntosInteresOSM,
-  resolveProjectCenterLatLng,
-} from '../utils/osmPoiDetector';
+import { resolveProjectCenterLatLng } from '../utils/osmPoiDetector';
 
 interface AdminUser {
   email: string;
@@ -646,11 +644,91 @@ export function EquipoAdminView({
       ? config.puntos_interes
       : DEFAULT_PUNTOS_INTERES
   );
-  const [detectingPois, setDetectingPois] = useState(false);
+  const [poiSearchQuery, setPoiSearchQuery] = useState('');
+  const [searchingPois, setSearchingPois] = useState(false);
+  const [calculatingPoiId, setCalculatingPoiId] = useState<string | null>(null);
+  const [poiSearchResults, setPoiSearchResults] = useState<
+    Array<{
+      place_id: number;
+      display_name: string;
+      name?: string;
+      lat: string;
+      lon: string;
+      type?: string;
+      class?: string;
+    }>
+  >([]);
   const [poiDetectMsg, setPoiDetectMsg] = useState<string | null>(null);
   const [poiDetectIsError, setPoiDetectIsError] = useState(false);
 
-  const handleDetectNearbyPois = async () => {
+  const handleSearchPoiNominatim = async () => {
+    const query = poiSearchQuery.trim();
+    if (!query) {
+      setPoiDetectIsError(true);
+      setPoiDetectMsg('Escribe un lugar para buscar en Chile (ej. Playa Punta de Lobos, Pichilemu, Hospital).');
+      return;
+    }
+
+    setSearchingPois(true);
+    setPoiDetectMsg(null);
+    setPoiDetectIsError(false);
+    setPoiSearchResults([]);
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=cl&limit=6&q=${encodeURIComponent(query)}`;
+      const res = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'Accept-Language': 'es',
+        },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`Nominatim HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as Array<{
+        place_id: number;
+        display_name: string;
+        name?: string;
+        lat: string;
+        lon: string;
+        type?: string;
+        class?: string;
+      }>;
+      if (!Array.isArray(data) || data.length === 0) {
+        setPoiDetectIsError(true);
+        setPoiDetectMsg(`No se encontraron resultados en Chile para "${query}". Prueba con otro nombre.`);
+        return;
+      }
+      setPoiSearchResults(data);
+      setPoiDetectIsError(false);
+      setPoiDetectMsg(`Se encontraron ${data.length} coincidencia${data.length === 1 ? '' : 's'}. Selecciona el lugar exacto para calcular distancia y tiempo en auto.`);
+    } catch (err) {
+      setPoiDetectIsError(true);
+      setPoiDetectMsg(
+        err instanceof Error && err.name === 'AbortError'
+          ? 'La búsqueda en Nominatim tardó demasiado. Intenta nuevamente.'
+          : err instanceof Error
+          ? `Error buscando lugar: ${err.message}`
+          : 'No se pudo consultar Nominatim. Intenta nuevamente.'
+      );
+    } finally {
+      window.clearTimeout(timeoutId);
+      setSearchingPois(false);
+    }
+  };
+
+  const handleSelectNominatimResult = async (result: {
+    place_id: number;
+    display_name: string;
+    name?: string;
+    lat: string;
+    lon: string;
+    type?: string;
+    class?: string;
+  }) => {
     const center = resolveProjectCenterLatLng(config, geojson);
     if (!center) {
       setPoiDetectIsError(true);
@@ -660,33 +738,100 @@ export function EquipoAdminView({
       return;
     }
 
-    setDetectingPois(true);
+    const destLat = Number(result.lat);
+    const destLng = Number(result.lon);
+    if (!Number.isFinite(destLat) || !Number.isFinite(destLng)) {
+      setPoiDetectIsError(true);
+      setPoiDetectMsg('El lugar seleccionado no tiene coordenadas válidas.');
+      return;
+    }
+
+    const resultKey = String(result.place_id);
+    setCalculatingPoiId(resultKey);
     setPoiDetectMsg(null);
     setPoiDetectIsError(false);
+
+    let distanciaKm = 0;
+    let tiempoMin = 0;
+    let usedOsrm = false;
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
     try {
-      const detected = await detectNearbyPuntosInteresOSM(center.lat, center.lng, 25000);
-      if (detected.length === 0) {
-        setPoiDetectIsError(true);
-        setPoiDetectMsg(
-          `No se encontraron puntos de interés en 25 km alrededor de (${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}).`
-        );
-        return;
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${center.lng},${center.lat};${destLng},${destLat}?overview=false`;
+      const res = await fetch(osrmUrl, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          code?: string;
+          routes?: Array<{ distance?: number; duration?: number }>;
+        };
+        const route = json?.routes?.[0];
+        if (
+          json?.code === 'Ok' &&
+          route &&
+          typeof route.distance === 'number' &&
+          Number.isFinite(route.distance) &&
+          typeof route.duration === 'number' &&
+          Number.isFinite(route.duration)
+        ) {
+          distanciaKm = Math.max(0.1, Math.round((route.distance / 1000) * 10) / 10);
+          tiempoMin = Math.max(1, Math.round(route.duration / 60));
+          usedOsrm = true;
+        }
       }
-      setWebPuntosInteres(detected);
-      setPoiDetectIsError(false);
-      setPoiDetectMsg(
-        `Se detectaron ${detected.length} puntos reales vía OSM (${center.lat.toFixed(4)}, ${center.lng.toFixed(4)} · origen: ${center.source === 'geojson' ? 'centroide del plano' : 'configuración'}). Revísalos y guarda los cambios en D1.`
-      );
-    } catch (err) {
-      setPoiDetectIsError(true);
-      setPoiDetectMsg(
-        err instanceof Error
-          ? `Error consultando OpenStreetMap: ${err.message}`
-          : 'No se pudo consultar OpenStreetMap. Intenta nuevamente en unos segundos.'
-      );
+    } catch {
+      // Fallback a distancia geodésica x 1.35 si OSRM falla o demora
     } finally {
-      setDetectingPois(false);
+      window.clearTimeout(timeoutId);
     }
+
+    if (!usedOsrm) {
+      const toRad = (deg: number) => (deg * Math.PI) / 180;
+      const dLat = toRad(destLat - center.lat);
+      const dLng = toRad(destLng - center.lng);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(center.lat)) *
+          Math.cos(toRad(destLat)) *
+          Math.sin(dLng / 2) ** 2;
+      const straightKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      distanciaKm = Math.max(0.1, Math.round(straightKm * 1.35 * 10) / 10);
+      tiempoMin = Math.max(1, Math.round((distanciaKm / 50) * 60));
+    }
+
+    const parts = result.display_name
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const shortName = result.name?.trim() || parts[0] || result.display_name;
+    const contextParts = parts.slice(1, 4).join(', ');
+    const descripcion = contextParts
+      ? `${contextParts}${usedOsrm ? ' · ruta OSRM' : ' · estimación geodésica × 1.35'}`
+      : usedOsrm
+      ? 'Ruta en auto calculada vía OSRM'
+      : 'Distancia estimada (geodésica × 1.35)';
+
+    setWebPuntosInteres((prev) => [
+      ...prev,
+      {
+        id: `poi_${Date.now()}_${result.place_id}`,
+        nombre: shortName,
+        distancia_km: distanciaKm,
+        tiempo_min: tiempoMin,
+        descripcion,
+      },
+    ]);
+
+    setPoiSearchResults([]);
+    setPoiSearchQuery('');
+    setPoiDetectIsError(false);
+    setPoiDetectMsg(
+      `Se agregó "${shortName}" (${distanciaKm} km · ${tiempoMin} min en auto via ${usedOsrm ? 'OSRM ruta real' : 'respaldo geodésico × 1.35'}). Recuerda guardar los cambios en D1.`
+    );
+    setCalculatingPoiId(null);
   };
 
   const [webCompraTitulo, setWebCompraTitulo] = useState(
@@ -1870,44 +2015,93 @@ export function EquipoAdminView({
                     <h4 className="font-display text-xs font-bold text-zinc-900 uppercase tracking-wider">
                       Puntos de Interés Cercanos
                     </h4>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWebPuntosInteres((prev) => [
+                          ...prev,
+                          {
+                            id: `poi_${Date.now()}`,
+                            nombre: 'Nuevo punto de interés',
+                            distancia_km: 10,
+                            tiempo_min: 15,
+                            descripcion: 'Descripción del lugar...',
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 rounded-md cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Agregar Punto</span>
+                    </button>
+                  </div>
+
+                  <div className="p-3 bg-sky-50/70 border border-sky-200 rounded-lg space-y-2.5">
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={poiSearchQuery}
+                        onChange={(e) => setPoiSearchQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleSearchPoiNominatim();
+                          }
+                        }}
+                        placeholder="Buscar lugar en Chile: Playa Punta de Lobos, Pichilemu, Hospital..."
+                        className="flex-1 px-3 py-2 text-xs bg-white border border-sky-200 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                      />
                       <button
                         type="button"
-                        onClick={handleDetectNearbyPois}
-                        disabled={detectingPois}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-sky-950 bg-sky-100 hover:bg-sky-200 disabled:opacity-60 disabled:cursor-wait rounded-md cursor-pointer transition-colors"
+                        onClick={() => void handleSearchPoiNominatim()}
+                        disabled={searchingPois}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:opacity-60 disabled:cursor-wait rounded-md cursor-pointer transition-colors whitespace-nowrap"
                       >
-                        {detectingPois ? (
+                        {searchingPois ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          <MapPin className="w-3.5 h-3.5" />
+                          <Search className="w-3.5 h-3.5" />
                         )}
                         <span>
-                          {detectingPois
-                            ? 'Buscando en OpenStreetMap...'
-                            : '📍 Detectar lugares cercanos automáticamente (OSM)'}
+                          {searchingPois ? 'Buscando...' : '🔍 Buscar y Calcular Distancia'}
                         </span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setWebPuntosInteres((prev) => [
-                            ...prev,
-                            {
-                              id: `poi_${Date.now()}`,
-                              nombre: 'Nuevo punto de interés',
-                              distancia_km: 10,
-                              tiempo_min: 15,
-                              descripcion: 'Descripción del lugar...',
-                            },
-                          ])
-                        }
-                        className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 rounded-md cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Agregar Punto</span>
-                      </button>
                     </div>
+
+                    {poiSearchResults.length > 0 && (
+                      <div className="bg-white border border-sky-200 rounded-md divide-y divide-zinc-100 max-h-64 overflow-y-auto">
+                        {poiSearchResults.map((res) => {
+                          const key = String(res.place_id);
+                          const isBusy = calculatingPoiId === key;
+                          const shortTitle =
+                            res.name?.trim() ||
+                            res.display_name.split(',')[0]?.trim() ||
+                            res.display_name;
+                          return (
+                            <button
+                              key={res.place_id}
+                              type="button"
+                              disabled={Boolean(calculatingPoiId)}
+                              onClick={() => void handleSelectNominatimResult(res)}
+                              className="w-full text-left px-3 py-2 hover:bg-sky-50 disabled:opacity-60 transition-colors flex items-start justify-between gap-3 cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-zinc-900 truncate flex items-center gap-1.5">
+                                  <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                  <span className="truncate">{shortTitle}</span>
+                                </div>
+                                <div className="text-[11px] text-zinc-500 line-clamp-1 pl-5">
+                                  {res.display_name}
+                                </div>
+                              </div>
+                              <span className="shrink-0 text-[11px] font-semibold text-sky-700 bg-sky-100 px-2 py-0.5 rounded">
+                                {isBusy ? 'Calculando...' : 'Agregar'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {poiDetectMsg && (
