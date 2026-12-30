@@ -1555,7 +1555,7 @@ export function EquipoAdminView({
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-zinc-900 amuley-print-reset-container">
-      <header className="bg-[#2D6A4F] text-white px-4 sm:px-6 min-h-14 py-2 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 print:hidden amuley-print-hide">
+      <header className="theme-primary-bar px-4 sm:px-6 min-h-14 py-2 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 print:hidden amuley-print-hide">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -1583,7 +1583,7 @@ export function EquipoAdminView({
         {adminUser && (
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
 
-            <span className="text-xs text-white/85 hidden xl:inline">
+            <span className="text-xs opacity-85 hidden xl:inline">
               {adminUser.nombre} ({adminUser.email})
             </span>
             <button

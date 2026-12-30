@@ -105,7 +105,10 @@ function applyBrandTheme(theme?: ProjectConfig['theme_colors'], brandColor?: str
     root.style.setProperty('--brand-color', resolvedPrimary);
   }
   if (theme) {
-    if (theme.primaryText) root.style.setProperty('--brand-primary-text', theme.primaryText);
+    if (theme.primaryText) {
+      root.style.setProperty('--brand-primary-text', theme.primaryText);
+      root.style.setProperty('--brand-btn-text', theme.primaryText);
+    }
     if (theme.accent) root.style.setProperty('--brand-accent', theme.accent);
     if (theme.bg) root.style.setProperty('--brand-bg', theme.bg);
     if (theme.headerBg) root.style.setProperty('--header-bg', theme.headerBg);
@@ -128,6 +131,29 @@ function applyBrandTheme(theme?: ProjectConfig['theme_colors'], brandColor?: str
   }
 }
 
+function extractBrandInitials(brandName: string): string {
+  const words = String(brandName || '')
+    .trim()
+    .replace(/[^a-zA-ZÀ-ÿ0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return 'PT';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+}
+
+function buildDynamicSvgFaviconUrl(
+  initials: string,
+  bgColor: string,
+  textColor: string
+): string {
+  const safeBg = /^#[0-9a-fA-F]{3,8}$/.test(bgColor.trim()) ? bgColor.trim() : '#2D6A4F';
+  const safeFg = /^#[0-9a-fA-F]{3,8}$/.test(textColor.trim()) ? textColor.trim() : '#FFFFFF';
+  const safeInitials = initials.replace(/[<>&"']/g, '').slice(0, 2) || 'PT';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="${safeBg}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="${safeFg}" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="28" font-weight="700" letter-spacing="-0.5">${safeInitials}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 export default function App() {
   const [viewMode, setViewMode] = useState<'public' | 'admin'>('public');
   const [geojson, setGeojson] = useState<ParcelaFeatureCollection | null>(null);
@@ -144,6 +170,44 @@ export default function App() {
     if (!configReady) return;
     applyBrandTheme(config.theme_colors, config.brand_color);
   }, [config, configReady]);
+
+  useEffect(() => {
+    if (!configReady || typeof document === 'undefined') return;
+    const customLogo = (config.logo_url || '').trim();
+    const bgColor = config.theme_colors?.primary || config.brand_color || '#2D6A4F';
+    const textColor = config.theme_colors?.primaryText || '#FFFFFF';
+    const iconHref = customLogo
+      ? customLogo
+      : buildDynamicSvgFaviconUrl(extractBrandInitials(config.brand_name), bgColor, textColor);
+
+    const upsertLink = (rel: string, isSvgFallback: boolean) => {
+      let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = rel;
+        document.head.appendChild(link);
+      }
+      if (rel === 'icon') {
+        if (isSvgFallback) {
+          link.type = 'image/svg+xml';
+        } else {
+          link.removeAttribute('type');
+        }
+      }
+      link.href = iconHref;
+    };
+
+    const isSvgFallback = !customLogo;
+    upsertLink('icon', isSvgFallback);
+    upsertLink('apple-touch-icon', isSvgFallback);
+  }, [
+    configReady,
+    config.logo_url,
+    config.brand_name,
+    config.brand_color,
+    config.theme_colors?.primary,
+    config.theme_colors?.primaryText,
+  ]);
   const [selectedLoteNumber, setSelectedLoteNumber] = useState<string | null>('1');
   const [preselectedInquiryLote, setPreselectedInquiryLote] = useState<string | null>('1');
   const [prefilledInquiryMsg, setPrefilledInquiryMsg] = useState<{

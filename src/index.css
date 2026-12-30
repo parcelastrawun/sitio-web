@@ -365,4 +365,9 @@
   border-color: color-mix(in srgb, var(--brand-primary, #2D6A4F) 78%, black);
 }
 
+.theme-primary-bar {
+  background-color: var(--brand-primary, #2D6A4F);
+  color: var(--brand-btn-text, var(--brand-primary-text, #FFFFFF));
+}
+
 
