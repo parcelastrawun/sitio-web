@@ -128,6 +128,7 @@ export async function ensureMultiProyectoSchema(db) {
           project_legal TEXT NOT NULL DEFAULT 'Rol Propio Individual · Listas para escriturar',
           marquee_text TEXT NOT NULL DEFAULT 'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Sector Trawün',
           hero_image_url TEXT NOT NULL DEFAULT '',
+          hero_video_url TEXT NOT NULL DEFAULT '',
           conectividad_image_url TEXT NOT NULL DEFAULT '',
           geojson_key TEXT NOT NULL DEFAULT 'proyectos/1/plano.geojson',
           geojson_parcelas_url TEXT NOT NULL DEFAULT '',
@@ -180,6 +181,7 @@ export async function ensureMultiProyectoSchema(db) {
       ['contact_email', `TEXT NOT NULL DEFAULT 'contacto@parcelastrawun.cl'`],
       ['marquee_text', `TEXT NOT NULL DEFAULT 'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Sector Trawün'`],
       ['hero_image_url', `TEXT NOT NULL DEFAULT ''`],
+      ['hero_video_url', `TEXT NOT NULL DEFAULT ''`],
       ['conectividad_image_url', `TEXT NOT NULL DEFAULT ''`],
       ['geojson_key', `TEXT NOT NULL DEFAULT 'proyectos/1/plano.geojson'`],
       ['geojson_parcelas_url', `TEXT NOT NULL DEFAULT ''`],
@@ -406,6 +408,10 @@ export function formatProyectoConfigFromRow(proyectoRow) {
       typeof proyectoRow.hero_image_url === 'string' && proyectoRow.hero_image_url.trim()
         ? proyectoRow.hero_image_url
         : DEFAULT_HERO_IMAGE,
+    hero_video_url:
+      typeof proyectoRow.hero_video_url === 'string'
+        ? proyectoRow.hero_video_url.trim()
+        : '',
     conectividad_image_url:
       typeof proyectoRow.conectividad_image_url === 'string' &&
       proyectoRow.conectividad_image_url.trim()

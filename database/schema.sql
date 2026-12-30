@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS proyectos (
   project_legal TEXT NOT NULL DEFAULT '',
   marquee_text TEXT NOT NULL DEFAULT 'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Sector Trawün',
   hero_image_url TEXT NOT NULL DEFAULT '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
+  hero_video_url TEXT NOT NULL DEFAULT '',
   conectividad_image_url TEXT NOT NULL DEFAULT '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
   centro_lat REAL NOT NULL DEFAULT -33.4489,
   centro_lng REAL NOT NULL DEFAULT -70.6693,

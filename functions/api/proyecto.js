@@ -50,7 +50,37 @@ export async function onRequestGet(context) {
       ) {
         return jsonResponse({ error: 'Recurso no disponible.' }, 404);
       }
-      const obj = await env.MEDIA_BUCKET.get(mediaKey);
+      const isVideoMp4 = mediaKey.toLowerCase().endsWith('.mp4');
+      const rangeHeader = isVideoMp4 ? request.headers.get('Range') : null;
+      let parsedRange = null;
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+        if (match) {
+          const hasStart = match[1] !== '';
+          const hasEnd = match[2] !== '';
+          if (hasStart && hasEnd) {
+            const start = Number(match[1]);
+            const end = Number(match[2]);
+            if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+              parsedRange = { offset: start, length: end - start + 1 };
+            }
+          } else if (hasStart) {
+            const start = Number(match[1]);
+            if (Number.isFinite(start) && start >= 0) {
+              parsedRange = { offset: start };
+            }
+          } else if (hasEnd) {
+            const suffix = Number(match[2]);
+            if (Number.isFinite(suffix) && suffix > 0) {
+              parsedRange = { suffix };
+            }
+          }
+        }
+      }
+
+      const obj = parsedRange
+        ? await env.MEDIA_BUCKET.get(mediaKey, { range: parsedRange })
+        : await env.MEDIA_BUCKET.get(mediaKey);
       if (!obj) {
         return jsonResponse({ error: 'Objeto no encontrado en R2.' }, 404);
       }
@@ -65,14 +95,43 @@ export async function onRequestGet(context) {
         if (!headers.get('Content-Type')) {
           headers.set('Content-Type', 'application/geo+json; charset=utf-8');
         }
+      } else if (isVideoMp4) {
+        headers.set('Content-Type', 'video/mp4');
+        headers.set('Accept-Ranges', 'bytes');
       }
       headers.set('etag', obj.httpEtag);
       headers.set('X-Content-Type-Options', 'nosniff');
       if (mediaKey.toLowerCase().endsWith('/logo')) {
         headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
         headers.set('Pragma', 'no-cache');
+      } else if (isVideoMp4) {
+        headers.set('Cache-Control', 'public, max-age=86400');
       } else {
         headers.set('Cache-Control', 'public, max-age=300');
+      }
+
+      if (parsedRange && obj.range && typeof obj.size === 'number') {
+        const rangeInfo = obj.range;
+        let start = 0;
+        let length = obj.size;
+        if (typeof rangeInfo.suffix === 'number') {
+          length = Math.min(obj.size, rangeInfo.suffix);
+          start = Math.max(0, obj.size - length);
+        } else {
+          start = typeof rangeInfo.offset === 'number' ? rangeInfo.offset : 0;
+          length =
+            typeof rangeInfo.length === 'number'
+              ? Math.min(rangeInfo.length, Math.max(0, obj.size - start))
+              : Math.max(0, obj.size - start);
+        }
+        const end = Math.max(start, start + length - 1);
+        headers.set('Content-Range', `bytes ${start}-${end}/${obj.size}`);
+        headers.set('Content-Length', String(length));
+        return new Response(obj.body, { status: 206, headers });
+      }
+
+      if (isVideoMp4 && typeof obj.size === 'number') {
+        headers.set('Content-Length', String(obj.size));
       }
       return new Response(obj.body, { headers });
     }

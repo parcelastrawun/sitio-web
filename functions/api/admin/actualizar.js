@@ -627,6 +627,13 @@ export async function onRequestPost(context) {
     if (!isSafeImageUrl(rawHeroImage)) {
       return jsonResponse({ error: 'URL de fotografía de portada inválida.' }, 400);
     }
+    const rawHeroVideo =
+      typeof body?.hero_video_url === 'string'
+        ? body.hero_video_url.trim().slice(0, 400)
+        : String(current.hero_video_url || '').trim();
+    if (rawHeroVideo && !isSafeImageUrl(rawHeroVideo)) {
+      return jsonResponse({ error: 'URL de video de portada inválida.' }, 400);
+    }
     const rawConectividadImage =
       typeof body?.conectividad_image_url === 'string'
         ? body.conectividad_image_url.trim().slice(0, 400) || DEFAULT_CONECTIVIDAD_IMAGE
@@ -819,7 +826,7 @@ export async function onRequestPost(context) {
       `UPDATE proyectos
        SET brand_name = ?, brand_subtitle = ?, brand_color = ?, logo_url = ?, whatsapp_number = ?,
            contact_email = ?, activo = ?,
-           project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?,
+           project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?, hero_video_url = ?,
            conectividad_image_url = ?, comuna = ?, region = ?, sector = ?,
            cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
            pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
@@ -840,6 +847,7 @@ export async function onRequestPost(context) {
         projectLegal,
         marqueeText,
         rawHeroImage,
+        rawHeroVideo,
         rawConectividadImage,
         comuna,
         region,
@@ -1265,6 +1273,49 @@ export async function onRequestPost(context) {
     const key = buildProjectR2Key(proyectoId, category, `${Date.now()}_${filename}`);
     await env.MEDIA_BUCKET.put(key, bytes, {
       httpMetadata: { contentType },
+    });
+
+    return jsonResponse({
+      ok: true,
+      proyecto_id: proyectoId,
+      r2_key: key,
+      url: `/api/proyecto?media=${encodeURIComponent(key)}`,
+    });
+  }
+
+  if (tipo === 'hero_upload_video') {
+    const rawFilename = String(body?.filename || 'portada.mp4').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const safeFilename = rawFilename.toLowerCase().endsWith('.mp4')
+      ? rawFilename
+      : `${rawFilename}.mp4`;
+    const contentType = String(body?.contentType || 'video/mp4').trim().toLowerCase();
+    const base64Data = String(body?.base64Data || '').trim();
+
+    if (contentType && contentType !== 'video/mp4' && !rawFilename.toLowerCase().endsWith('.mp4')) {
+      return jsonResponse({ error: 'Solo se admite video en formato MP4 (H.264).' }, 400);
+    }
+    if (!base64Data || base64Data.length > 21_000_000) {
+      return jsonResponse(
+        { error: 'Video vacío o demasiado pesado (máximo 15 MB para fondo de portada).' },
+        400
+      );
+    }
+    if (!env.MEDIA_BUCKET) {
+      return jsonResponse({ error: 'Binding MEDIA_BUCKET R2 no configurado.' }, 503);
+    }
+
+    const binary = atob(base64Data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    const key = buildProjectR2Key(proyectoId, 'media', `hero_${Date.now()}_${safeFilename}`);
+    await env.MEDIA_BUCKET.put(key, bytes, {
+      httpMetadata: {
+        contentType: 'video/mp4',
+        cacheControl: 'public, max-age=86400',
+      },
     });
 
     return jsonResponse({

@@ -151,6 +151,7 @@ const DEFAULT_CONFIG: ProjectConfig = {
   marquee_text:
     'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Sector Trawün',
   hero_image_url: DEFAULT_HERO_IMAGE,
+  hero_video_url: '',
   conectividad_image_url: DEFAULT_CONECTIVIDAD_IMAGE,
   centro_lat: -34.415,
   centro_lng: -71.9857,
@@ -1131,7 +1132,7 @@ function writeTemas(temas: TemaRecord[]): void {
 async function startServer() {
   ensureStorage();
   const app = express();
-  app.use(express.json({ limit: '16mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   // Gestión de temas visuales (/api/admin/temas)
   app.get('/api/admin/temas', (req, res) => {
@@ -1993,6 +1994,19 @@ async function startServer() {
           res.status(400).json({ error: 'URL de fotografía de portada inválida.' });
           return;
         }
+        const heroVideoUrlCandidate =
+          typeof body.hero_video_url === 'string'
+            ? body.hero_video_url.trim().slice(0, 400)
+            : String(current.hero_video_url || '').trim();
+        if (
+          heroVideoUrlCandidate &&
+          !heroVideoUrlCandidate.startsWith('/') &&
+          !heroVideoUrlCandidate.startsWith('https://') &&
+          !heroVideoUrlCandidate.startsWith('http://')
+        ) {
+          res.status(400).json({ error: 'URL de video de portada inválida.' });
+          return;
+        }
 
         const conectUrlCandidate =
           typeof body.conectividad_image_url === 'string'
@@ -2089,6 +2103,7 @@ async function startServer() {
               ? body.marquee_text.trim().slice(0, 240) || DEFAULT_CONFIG.marquee_text
               : current.marquee_text || DEFAULT_CONFIG.marquee_text,
           hero_image_url: heroUrlCandidate,
+          hero_video_url: heroVideoUrlCandidate,
           conectividad_image_url: conectUrlCandidate,
           cost_escritura:
             body.cost_escritura !== undefined && Number.isFinite(Number(body.cost_escritura))
@@ -2399,6 +2414,42 @@ async function startServer() {
           ok: true,
           proyecto_id: proyectoId,
           url: `/uploads/proyectos/${proyectoId}/${folderSegment}/${safeFilename}`,
+        });
+        return;
+      }
+
+      if (tipo === 'hero_upload_video') {
+        const rawName = String(body.filename || 'portada.mp4').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const cleanName = rawName.toLowerCase().endsWith('.mp4') ? rawName : `${rawName}.mp4`;
+        const contentType = String(body.contentType || 'video/mp4').trim().toLowerCase();
+        const base64Data = String(body.base64Data || '').trim();
+
+        if (contentType && contentType !== 'video/mp4' && !rawName.toLowerCase().endsWith('.mp4')) {
+          res.status(400).json({ error: 'Solo se admite video en formato MP4 (H.264).' });
+          return;
+        }
+        if (!base64Data || base64Data.length > 21_000_000) {
+          res.status(400).json({
+            error: 'Video vacío o demasiado pesado (máximo 15 MB para fondo de portada).',
+          });
+          return;
+        }
+
+        const targetDir = projectPaths.uploadsMediaDir;
+        if (!fs.existsSync(targetDir)) {
+          fs.mkdirSync(targetDir, { recursive: true });
+        }
+        const safeFilename = `hero_${Date.now()}_${cleanName}`;
+        const resolvedPath = path.resolve(targetDir, safeFilename);
+        if (!resolvedPath.startsWith(targetDir + path.sep)) {
+          res.status(400).json({ error: 'Nombre de archivo inválido.' });
+          return;
+        }
+        fs.writeFileSync(resolvedPath, Buffer.from(base64Data, 'base64'));
+        res.json({
+          ok: true,
+          proyecto_id: proyectoId,
+          url: `/uploads/proyectos/${proyectoId}/media/${safeFilename}`,
         });
         return;
       }
