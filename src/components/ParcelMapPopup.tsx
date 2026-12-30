@@ -140,6 +140,8 @@ export function ParcelMapPopup({
       : Math.round(config.cost_cerco * cierreMetrosFactor);
   const cierreEstimatedUf = roundTo2Decimals(cierreEstimatedClp / activeUf);
 
+  const isVendido = lote.estado === 'Vendido';
+
   const totalLlaveEnMano =
     effectiveClp +
     config.cost_escritura +
@@ -223,22 +225,33 @@ export function ParcelMapPopup({
         {/* Precio UF / CLP / USD */}
         <div className="rounded-xl border border-stone-200/70 bg-stone-50/80 p-3.5 space-y-1">
           <p className="text-[10px] uppercase tracking-wider text-stone-500 font-medium">
-            Valor de inversión
+            {isVendido ? 'Estado comercial' : 'Valor de inversión'}
           </p>
-          <div className="flex flex-wrap items-baseline justify-between gap-2 pt-0.5">
-            <span className="font-mono-nums tabular-nums text-2xl font-semibold tracking-tight text-stone-900">
-              {formatCLP(effectiveClp)}
-            </span>
-            <span className="font-mono-nums tabular-nums text-sm font-semibold text-stone-700">
-              {formatUF(effectiveUf)}
-            </span>
-          </div>
-          <p className="font-mono-nums tabular-nums text-xs text-stone-500">
-            ≈ {formatUSD(effectiveUsd)} USD{' '}
-            <span className="text-[11px] text-stone-400">
-              (T/C ref. ${activeDolar.toLocaleString('es-CL')})
-            </span>
-          </p>
+          {isVendido ? (
+            <div className="pt-0.5 space-y-0.5">
+              <p className="font-display text-xl font-semibold tracking-tight text-stone-500">
+                Vendido
+              </p>
+              <p className="text-xs text-stone-400">No disponible</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pt-0.5">
+                <span className="font-mono-nums tabular-nums text-2xl font-semibold tracking-tight text-stone-900">
+                  {formatCLP(effectiveClp)}
+                </span>
+                <span className="font-mono-nums tabular-nums text-sm font-semibold text-stone-700">
+                  {formatUF(effectiveUf)}
+                </span>
+              </div>
+              <p className="font-mono-nums tabular-nums text-xs text-stone-500">
+                ≈ {formatUSD(effectiveUsd)} USD{' '}
+                <span className="text-[11px] text-stone-400">
+                  (T/C ref. ${activeDolar.toLocaleString('es-CL')})
+                </span>
+              </p>
+            </>
+          )}
         </div>
 
         {/* Superficies Total / Útil / Servidumbre */}
@@ -293,16 +306,18 @@ export function ParcelMapPopup({
               <span>WhatsApp</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onOpenCotizacionPdf}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium text-stone-800 bg-stone-50/80 hover:bg-stone-100 border border-stone-200/70 rounded-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer"
-            >
-              <FileText className="w-3.5 h-3.5 shrink-0 text-stone-600" aria-hidden="true" />
-              <span>
-                {lote.estado === 'Disponible' ? 'Cotización PDF' : 'Cotización (Ref.)'}
-              </span>
-            </button>
+            {!isVendido && (
+              <button
+                type="button"
+                onClick={onOpenCotizacionPdf}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium text-stone-800 bg-stone-50/80 hover:bg-stone-100 border border-stone-200/70 rounded-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 shrink-0 text-stone-600" aria-hidden="true" />
+                <span>
+                  {lote.estado === 'Disponible' ? 'Cotización PDF' : 'Cotización (Ref.)'}
+                </span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -580,8 +595,8 @@ export function ParcelMapPopup({
                 </label>
                 <div className="pt-2 border-t border-stone-200/70 flex items-center justify-between font-semibold text-stone-900">
                   <span>Total + Escritura</span>
-                  <span className="font-mono-nums tabular-nums text-[#2D6A4F]">
-                    {formatCLP(totalLlaveEnMano)}
+                  <span className={`font-mono-nums tabular-nums ${isVendido ? 'text-stone-400' : 'text-[#2D6A4F]'}`}>
+                    {isVendido ? 'No disponible' : formatCLP(totalLlaveEnMano)}
                   </span>
                 </div>
               </div>

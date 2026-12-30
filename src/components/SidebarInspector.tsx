@@ -290,26 +290,33 @@ export function SidebarInspector({
             );
           })()}
 
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-baseline gap-3">
-              <span
-                className={`font-mono-nums text-2xl font-bold ${
-                  getEstadoColors(selectedLote.estado).textClass
-                }`}
-              >
-                {formatCLP(effectiveClp)}
-              </span>
-              <span className="font-mono-nums text-sm font-semibold text-zinc-700">
-                {formatUF(effectiveUf)}
-              </span>
+          {selectedLote.estado === 'Vendido' ? (
+            <div className="space-y-0.5">
+              <p className="font-display text-xl font-bold text-zinc-500">Vendido</p>
+              <p className="text-xs text-zinc-400">No disponible</p>
             </div>
-            <p className="font-mono-nums text-xs text-zinc-500">
-              ≈ {formatUSD(effectiveUsd)} USD{' '}
-              <span className="text-[11px] text-zinc-400">
-                (T/C ref. ${activeDolar.toLocaleString('es-CL')})
-              </span>
-            </p>
-          </div>
+          ) : (
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-baseline gap-3">
+                <span
+                  className={`font-mono-nums text-2xl font-bold ${
+                    getEstadoColors(selectedLote.estado).textClass
+                  }`}
+                >
+                  {formatCLP(effectiveClp)}
+                </span>
+                <span className="font-mono-nums text-sm font-semibold text-zinc-700">
+                  {formatUF(effectiveUf)}
+                </span>
+              </div>
+              <p className="font-mono-nums text-xs text-zinc-500">
+                ≈ {formatUSD(effectiveUsd)} USD{' '}
+                <span className="text-[11px] text-zinc-400">
+                  (T/C ref. ${activeDolar.toLocaleString('es-CL')})
+                </span>
+              </p>
+            </div>
+          )}
 
           {/* Desglose de Superficies (Total, Útil y Servidumbre) */}
           <div className="rounded-lg border border-zinc-200 bg-[#F8F9FA] p-3 space-y-2">

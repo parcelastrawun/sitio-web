@@ -152,7 +152,11 @@ export function LeafletMap({
         const num = String(feature.properties?.numero_lote ?? '').trim();
         const lote = lotesMap.get(num);
         const estado: EstadoLote = lote?.estado ?? 'Disponible';
-        const priceLabel = lote ? formatCLP(lote.precio_clp) : 'Consultar';
+        const priceLabel = !lote
+          ? 'Consultar'
+          : estado === 'Vendido'
+          ? 'No disponible'
+          : formatCLP(lote.precio_clp);
 
         const pathLayer = layer as L.Path;
         const list = layersByLot.get(num) ?? [];
@@ -176,11 +180,16 @@ export function LeafletMap({
               sib.bringToFront();
             }
             layer.unbindTooltip();
-            layer.bindTooltip(`Parcela #${num} · ${estado} · ${priceLabel}`, {
-              sticky: true,
-              direction: 'top',
-              className: 'amuley-lote-tooltip',
-            });
+            layer.bindTooltip(
+              estado === 'Vendido'
+                ? `Parcela #${num} · Vendido`
+                : `Parcela #${num} · ${estado} · ${priceLabel}`,
+              {
+                sticky: true,
+                direction: 'top',
+                className: 'amuley-lote-tooltip',
+              }
+            );
             layer.openTooltip();
           },
           mouseout: () => {

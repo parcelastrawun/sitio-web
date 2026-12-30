@@ -360,7 +360,11 @@ export function MapLibreMap({
           ? lote.precio_clp
           : Math.round(lote.precio_uf * (currentUfRate || DEFAULT_UF_RATE))
         : 0;
-      const priceLabel = lote ? formatCLP(effectiveClp) : 'Consultar';
+      const priceLabel = !lote
+        ? 'Consultar'
+        : estado === 'Vendido'
+        ? 'No disponible'
+        : formatCLP(effectiveClp);
 
       const iconId = `lot-label-${num}-${isSelected ? 'sel' : 'std'}`;
       if (!registeredIconsRef.current.has(iconId) && !map.hasImage(iconId)) {
@@ -771,7 +775,11 @@ export function MapLibreMap({
 
       popup
         .setLngLat(e.lngLat)
-        .setText(`Parcela #${num} · ${estado} · ${priceLabel}`)
+        .setText(
+          estado === 'Vendido'
+            ? `Parcela #${num} · Vendido`
+            : `Parcela #${num} · ${estado} · ${priceLabel}`
+        )
         .addTo(map);
     });
 

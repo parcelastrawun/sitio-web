@@ -58,21 +58,13 @@ export function HeroSection({
     availableWithPrice.length > 0
       ? availableWithPrice
       : lotes
+          .filter((l) => l.estado !== 'Vendido')
           .map((l) => computeLoteLivePrices(l, activeUf, activeDolar))
           .filter((p) => p.clp > 0);
-  const lowestLotPrice =
-    poolForMin.length > 0
-      ? poolForMin.reduce((min, item) => (item.clp < min.clp ? item : min))
-      : {
-          uf: 645,
-          clp: Math.round(645 * activeUf),
-          usd: Math.round((645 * activeUf) / activeDolar),
-          activeUf,
-          activeDolar,
-        };
-  const minUf = lowestLotPrice.uf;
-  const minClp = lowestLotPrice.clp;
-  const minUsd = lowestLotPrice.usd;
+  const hasMinPrice = poolForMin.length > 0;
+  const lowestLotPrice = hasMinPrice
+    ? poolForMin.reduce((min, item) => (item.clp < min.clp ? item : min))
+    : null;
 
   const locationParts = [
     config.comuna?.trim(),
@@ -93,8 +85,10 @@ export function HeroSection({
   const defaultHitos = [
     {
       label: 'Desde',
-      value: formatUF(minUf),
-      detail: `≈ ${formatCLP(minClp)} · ${formatUSD(minUsd)} USD`,
+      value: lowestLotPrice ? formatUF(lowestLotPrice.uf) : 'No disponible',
+      detail: lowestLotPrice
+        ? `≈ ${formatCLP(lowestLotPrice.clp)} · ${formatUSD(lowestLotPrice.usd)} USD`
+        : 'Sin unidades disponibles',
     },
     {
       label: 'Superficie',
@@ -180,7 +174,11 @@ export function HeroSection({
       )}
 
       <div className="relative z-10 flex-1 flex items-center">
-        <div className="max-w-5xl mx-auto px-6 py-16 sm:py-20 w-full text-center flex flex-col items-center gap-6">
+        <div
+          className={`max-w-5xl mx-auto px-6 py-16 sm:py-20 w-full text-center flex flex-col items-center gap-6 ${
+            showHeroVideo ? 'drop-shadow-[0_2px_12px_rgba(0,0,0,0.48)]' : ''
+          }`}
+        >
           <p
             className="text-xs sm:text-sm font-medium tracking-wide"
             style={{ color: 'color-mix(in srgb, var(--brand-accent) 70%, white)' }}
