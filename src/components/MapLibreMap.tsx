@@ -103,6 +103,32 @@ function computeBboxTuple(
   return null;
 }
 
+function fitMapToFeatures(
+  map: maplibregl.Map,
+  features: ParcelaFeature[],
+  duration: number
+): boolean {
+  const bbox = computeBboxTuple(features);
+  if (!bbox) return false;
+  const [[minLng, minLat], [maxLng, maxLat]] = bbox;
+  const isDegenerate =
+    Math.abs(maxLng - minLng) < 1e-6 && Math.abs(maxLat - minLat) < 1e-6;
+  if (isDegenerate) {
+    if (duration === 0) {
+      map.jumpTo({ center: [minLng, minLat], zoom: 16.5 });
+    } else {
+      map.easeTo({ center: [minLng, minLat], zoom: 16.5, duration });
+    }
+    return true;
+  }
+  map.fitBounds(bbox, {
+    padding: 45,
+    maxZoom: 17.2,
+    duration,
+  });
+  return true;
+}
+
 function createLotLabelImage(
   text: string,
   selected: boolean
@@ -395,13 +421,14 @@ export function MapLibreMap({
     if (allBbox) {
       const signature = `${currentGeo.features.length}:${allBbox[0][0].toFixed(5)},${allBbox[0][1].toFixed(5)},${allBbox[1][0].toFixed(5)},${allBbox[1][1].toFixed(5)}`;
       if (signature !== lastBoundsSignatureRef.current) {
+        const isInitialFit = !lastBoundsSignatureRef.current;
         lastBoundsSignatureRef.current = signature;
-        const targetBbox = computeBboxTuple(filteredFeatures) ?? allBbox;
-        map.fitBounds(targetBbox, {
-          padding: 45,
-          maxZoom: 17.2,
-          duration: 800,
-        });
+        const targetFeatures =
+          filteredFeatures.length > 0 ? filteredFeatures : currentGeo.features;
+        if (isInitialFit) {
+          map.resize();
+        }
+        fitMapToFeatures(map, targetFeatures, isInitialFit ? 0 : 800);
       }
     }
   };
@@ -489,6 +516,15 @@ export function MapLibreMap({
     if (!containerRef.current || mapRef.current) return;
 
     const initialBase = latestPropsRef.current.baseLayer;
+    const initialGeo = latestPropsRef.current.geojson;
+    const initialBbox = initialGeo?.features?.length
+      ? computeBboxTuple(initialGeo.features)
+      : null;
+    const hasUsableInitialBounds = Boolean(
+      initialBbox &&
+        (Math.abs(initialBbox[1][0] - initialBbox[0][0]) >= 1e-6 ||
+          Math.abs(initialBbox[1][1] - initialBbox[0][1]) >= 1e-6)
+    );
     const initLng =
       typeof centroLng === 'number' && Number.isFinite(centroLng) ? centroLng : -71.9857;
     const initLat =
@@ -496,8 +532,15 @@ export function MapLibreMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      center: [initLng, initLat],
-      zoom: 16.5,
+      ...(hasUsableInitialBounds && initialBbox
+        ? {
+            bounds: initialBbox,
+            fitBoundsOptions: { padding: 45, maxZoom: 17.2 },
+          }
+        : {
+            center: [initLng, initLat] as [number, number],
+            zoom: 16.5,
+          }),
       pitch: 0,
       bearing: 0,
       maxPitch: MAPLIBRE_3D_CAMERA_CONFIG.maxPitch,
@@ -703,13 +746,16 @@ export function MapLibreMap({
     popupRef.current = popup;
     mapRef.current = map;
 
-    map.on('load', () => {
+    const initStyle = () => {
+      if (styleLoadedRef.current) return;
       styleLoadedRef.current = true;
       applyBaseLayer(map, latestPropsRef.current.baseLayer);
       syncParcelsData(map);
       syncGpsData(map);
       applyViewMode3D(map, latestPropsRef.current.viewMode3D, false);
-    });
+    };
+    map.on('style.load', initStyle);
+    map.on('load', initStyle);
 
     map.on('mousemove', 'parcelas-fill', (e: maplibregl.MapLayerMouseEvent) => {
       const feature = e.features?.[0];
@@ -834,14 +880,7 @@ export function MapLibreMap({
       currentFilteredFeaturesRef.current.length > 0
         ? currentFilteredFeaturesRef.current
         : geojson?.features ?? [];
-    const bbox = computeBboxTuple(targetFeatures);
-    if (bbox) {
-      map.fitBounds(bbox, {
-        padding: 45,
-        maxZoom: 17.2,
-        duration: 800,
-      });
-    }
+    fitMapToFeatures(map, targetFeatures, 800);
   }, [fitTrigger, geojson]);
 
   // Smoothly focus camera on selected parcel polygon when triggered from fullscreen rail or table

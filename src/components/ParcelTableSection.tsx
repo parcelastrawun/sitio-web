@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react';
 import { ArrowUpDown, Search } from 'lucide-react';
 import type { EstadoLote, LoteRecord, TipoParcelaFilter } from '../types/parcela';
 import {
+  computeLoteLivePrices,
+  DEFAULT_DOLAR_RATE,
+  DEFAULT_UF_RATE,
   formatCLP,
   formatSquareMeters,
   formatUF,
@@ -49,8 +52,8 @@ export function ParcelTableSection({
     }
   }
 
-  const activeUf = ufRate || 38500;
-  const activeDolar = dolarRate || 950;
+  const activeUf = ufRate && ufRate > 0 ? ufRate : DEFAULT_UF_RATE;
+  const activeDolar = dolarRate && dolarRate > 0 ? dolarRate : DEFAULT_DOLAR_RATE;
 
   const filteredLotes = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -70,15 +73,15 @@ export function ParcelTableSection({
         if (sortKey === 'numero_lote') {
           cmp = a.numero_lote.localeCompare(b.numero_lote, 'es', { numeric: true });
         } else if (sortKey === 'precio_clp') {
-          const clpA = a.precio_modo_master === 'clp' ? a.precio_clp : Math.round(a.precio_uf * activeUf);
-          const clpB = b.precio_modo_master === 'clp' ? b.precio_clp : Math.round(b.precio_uf * activeUf);
+          const clpA = computeLoteLivePrices(a, activeUf, activeDolar).clp;
+          const clpB = computeLoteLivePrices(b, activeUf, activeDolar).clp;
           cmp = clpA - clpB;
         } else {
           cmp = a[sortKey] - b[sortKey];
         }
         return sortAsc ? cmp : -cmp;
       });
-  }, [lotes, query, estadoFilter, tipoFilter, sortKey, sortAsc, activeUf]);
+  }, [lotes, query, estadoFilter, tipoFilter, sortKey, sortAsc, activeUf, activeDolar]);
 
   const { visibleLotes, isCollapsible, hiddenCount } = useMemo(
     () => getVisibleTableLotes(filteredLotes, isExpanded, DEFAULT_COLLAPSED_LOTE_LIMIT),
@@ -217,12 +220,11 @@ export function ParcelTableSection({
                     const isSelected = lote.numero_lote === selectedLoteNumber;
                     const colors = getEstadoColors(lote.estado);
 
-                    const effectiveUf = lote.precio_uf;
-                    const effectiveClp =
-                      lote.precio_modo_master === 'clp'
-                        ? lote.precio_clp
-                        : Math.round(effectiveUf * activeUf);
-                    const effectiveUsd = Math.round(effectiveClp / activeDolar);
+                    const {
+                      uf: effectiveUf,
+                      clp: effectiveClp,
+                      usd: effectiveUsd,
+                    } = computeLoteLivePrices(lote, activeUf, activeDolar);
 
                     return (
                       <tr

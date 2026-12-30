@@ -11,8 +11,10 @@ import {
   FileSpreadsheet,
   Link2,
   ListOrdered,
+  Loader2,
   Lock,
   LogOut,
+  MapPin,
   Plus,
   Tags,
   Trash2,
@@ -63,6 +65,10 @@ import {
 } from '../utils/parcelFilters';
 import { buildSellerReferralLink } from '../utils/referral';
 import { getReservationStatus } from '../utils/reservations';
+import {
+  detectNearbyPuntosInteresOSM,
+  resolveProjectCenterLatLng,
+} from '../utils/osmPoiDetector';
 
 interface AdminUser {
   email: string;
@@ -640,6 +646,48 @@ export function EquipoAdminView({
       ? config.puntos_interes
       : DEFAULT_PUNTOS_INTERES
   );
+  const [detectingPois, setDetectingPois] = useState(false);
+  const [poiDetectMsg, setPoiDetectMsg] = useState<string | null>(null);
+  const [poiDetectIsError, setPoiDetectIsError] = useState(false);
+
+  const handleDetectNearbyPois = async () => {
+    const center = resolveProjectCenterLatLng(config, geojson);
+    if (!center) {
+      setPoiDetectIsError(true);
+      setPoiDetectMsg(
+        'No se encontraron coordenadas del predio. Carga el GeoJSON/DXF o define centro_lat y centro_lng.'
+      );
+      return;
+    }
+
+    setDetectingPois(true);
+    setPoiDetectMsg(null);
+    setPoiDetectIsError(false);
+    try {
+      const detected = await detectNearbyPuntosInteresOSM(center.lat, center.lng, 25000);
+      if (detected.length === 0) {
+        setPoiDetectIsError(true);
+        setPoiDetectMsg(
+          `No se encontraron puntos de interés en 25 km alrededor de (${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}).`
+        );
+        return;
+      }
+      setWebPuntosInteres(detected);
+      setPoiDetectIsError(false);
+      setPoiDetectMsg(
+        `Se detectaron ${detected.length} puntos reales vía OSM (${center.lat.toFixed(4)}, ${center.lng.toFixed(4)} · origen: ${center.source === 'geojson' ? 'centroide del plano' : 'configuración'}). Revísalos y guarda los cambios en D1.`
+      );
+    } catch (err) {
+      setPoiDetectIsError(true);
+      setPoiDetectMsg(
+        err instanceof Error
+          ? `Error consultando OpenStreetMap: ${err.message}`
+          : 'No se pudo consultar OpenStreetMap. Intenta nuevamente en unos segundos.'
+      );
+    } finally {
+      setDetectingPois(false);
+    }
+  };
 
   const [webCompraTitulo, setWebCompraTitulo] = useState(
     config.contenido_web?.compra?.titulo || 'Compra con tranquilidad'
@@ -1818,30 +1866,62 @@ export function EquipoAdminView({
                 </div>
 
                 <div className="pt-4 border-t border-zinc-200 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="font-display text-xs font-bold text-zinc-900 uppercase tracking-wider">
                       Puntos de Interés Cercanos
                     </h4>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setWebPuntosInteres((prev) => [
-                          ...prev,
-                          {
-                            id: `poi_${Date.now()}`,
-                            nombre: 'Nuevo punto de interés',
-                            distancia_km: 10,
-                            tiempo_min: 15,
-                            descripcion: 'Descripción del lugar...',
-                          },
-                        ])
-                      }
-                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 rounded-md cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Agregar Punto</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleDetectNearbyPois}
+                        disabled={detectingPois}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-sky-950 bg-sky-100 hover:bg-sky-200 disabled:opacity-60 disabled:cursor-wait rounded-md cursor-pointer transition-colors"
+                      >
+                        {detectingPois ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <MapPin className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {detectingPois
+                            ? 'Buscando en OpenStreetMap...'
+                            : '📍 Detectar lugares cercanos automáticamente (OSM)'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWebPuntosInteres((prev) => [
+                            ...prev,
+                            {
+                              id: `poi_${Date.now()}`,
+                              nombre: 'Nuevo punto de interés',
+                              distancia_km: 10,
+                              tiempo_min: 15,
+                              descripcion: 'Descripción del lugar...',
+                            },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 rounded-md cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Agregar Punto</span>
+                      </button>
+                    </div>
                   </div>
+
+                  {poiDetectMsg && (
+                    <div
+                      role="status"
+                      className={`text-xs px-3 py-2 rounded-lg border ${
+                        poiDetectIsError
+                          ? 'bg-rose-50 text-rose-800 border-rose-200'
+                          : 'bg-sky-50 text-sky-900 border-sky-200'
+                      }`}
+                    >
+                      {poiDetectMsg}
+                    </div>
+                  )}
 
                   <div className="space-y-3">
                     {webPuntosInteres.map((poi, idx) => (

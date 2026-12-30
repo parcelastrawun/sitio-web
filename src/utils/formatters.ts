@@ -70,6 +70,30 @@ export function calculateConvertedPrices(
   }
 }
 
+export function computeLoteLivePrices(
+  lote: {
+    precio_uf?: number | null;
+    precio_clp?: number | null;
+    precio_modo_master?: 'uf' | 'clp' | string | null;
+  },
+  ufRate?: number,
+  dolarRate?: number
+): { uf: number; clp: number; usd: number; activeUf: number; activeDolar: number } {
+  const activeUf =
+    Number.isFinite(ufRate) && (ufRate as number) > 0 ? (ufRate as number) : DEFAULT_UF_RATE;
+  const activeDolar =
+    Number.isFinite(dolarRate) && (dolarRate as number) > 0
+      ? (dolarRate as number)
+      : DEFAULT_DOLAR_RATE;
+  const isMasterClp = lote.precio_modo_master === 'clp';
+  const rawUf = Math.max(0, Number(lote.precio_uf ?? 0));
+  const rawClp = Math.max(0, Number(lote.precio_clp ?? 0));
+  const clp = isMasterClp ? Math.round(rawClp) : Math.round(rawUf * activeUf);
+  const uf = isMasterClp ? roundTo2Decimals(clp / activeUf) : roundTo2Decimals(rawUf);
+  const usd = Math.round(clp / activeDolar);
+  return { uf, clp, usd, activeUf, activeDolar };
+}
+
 export function roundTo2Decimals(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.round((value + Number.EPSILON) * 100) / 100;

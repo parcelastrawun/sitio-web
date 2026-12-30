@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, FileText, Loader2, X } from 'lucide-react';
 import type { LoteRecord, ParcelaFeature, ProjectConfig } from '../types/parcela';
-import { formatCLP, formatUF } from '../utils/formatters';
+import { computeLoteLivePrices, formatCLP, formatUF, formatUSD } from '../utils/formatters';
 import { descargarCotizacionFormalPDF } from '../utils/herramientas';
 import { getStoredReferralEmail } from '../utils/referral';
 
@@ -47,11 +47,13 @@ export function CotizacionPdfModal({
 
   if (!open || !lote) return null;
 
-  const activeUf = ufRate > 0 ? ufRate : 38500;
-  const effectiveClp =
-    lote.precio_modo_master === 'clp'
-      ? Math.round(lote.precio_clp)
-      : Math.round(lote.precio_uf * activeUf);
+  const {
+    uf: effectiveUf,
+    clp: effectiveClp,
+    usd: effectiveUsd,
+    activeUf,
+    activeDolar,
+  } = computeLoteLivePrices(lote, ufRate, dolarRate);
 
   const expirationDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toLocaleDateString(
     'es-CL',
@@ -76,8 +78,8 @@ export function CotizacionPdfModal({
           email: '',
           numero_lote: lote.numero_lote,
           mensaje: `Descargó Cotización Formal PDF para Parcela #${lote.numero_lote} (${formatUF(
-            lote.precio_uf
-          )} / ${formatCLP(effectiveClp)}). Precio contado vigente hasta ${expirationDate}.`,
+            effectiveUf
+          )} / ${formatCLP(effectiveClp)} / ≈ ${formatUSD(effectiveUsd)} USD). Precio contado vigente hasta ${expirationDate}.`,
           origen: 'cotizacion_pdf',
           accion_origen: 'COTIZACION_PDF',
           vendedor_referido_email: vendedorReferido,
@@ -96,7 +98,7 @@ export function CotizacionPdfModal({
         clienteNombre: nombre.trim(),
         clienteWhatsapp: whatsapp.trim(),
         ufRate: activeUf,
-        dolarRate,
+        dolarRate: activeDolar,
         vendedorReferido,
       });
 
@@ -123,7 +125,7 @@ export function CotizacionPdfModal({
         <div className="px-5 py-4 bg-[#2D6A4F] text-white flex items-center justify-between gap-4">
           <div>
             <p className="text-xs text-white/80">
-              Parcela #{lote.numero_lote} · Rol {lote.rol_sii} · {formatUF(lote.precio_uf)}
+              Parcela #{lote.numero_lote} · Rol {lote.rol_sii} · {formatUF(effectiveUf)}
             </p>
             <h3 id="cotizacion-modal-title" className="font-display text-base font-bold">
               📄 Cotización Formal (PDF)
@@ -161,7 +163,7 @@ export function CotizacionPdfModal({
                     clienteNombre: nombre.trim(),
                     clienteWhatsapp: whatsapp.trim(),
                     ufRate: activeUf,
-                    dolarRate,
+                    dolarRate: activeDolar,
                     vendedorReferido: getStoredReferralEmail(),
                   })
                 }
@@ -183,9 +185,10 @@ export function CotizacionPdfModal({
               <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950 space-y-1">
                 <p className="font-semibold">Condiciones que se estamparán en tu cotización:</p>
                 <p className="text-[11px] leading-relaxed">
-                  Valor oficial <strong>{formatUF(lote.precio_uf)}</strong> (UF al día de escritura).
-                  Precio fijo contado de hoy <strong>{formatCLP(effectiveClp)}</strong> vigente
-                  durante 14 días corridos hasta el <strong>{expirationDate}</strong>.
+                  Valor oficial <strong>{formatUF(effectiveUf)}</strong> (UF al día de escritura).
+                  Precio fijo contado de hoy <strong>{formatCLP(effectiveClp)}</strong> (≈{' '}
+                  {formatUSD(effectiveUsd)} USD) vigente durante 14 días corridos hasta el{' '}
+                  <strong>{expirationDate}</strong>.
                 </p>
               </div>
 

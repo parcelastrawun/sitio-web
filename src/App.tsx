@@ -249,7 +249,11 @@ export default function App() {
     const normFallbackLotes = normalizeLotesList(FALLBACK_LOTES);
     setLotes(normFallbackLotes);
     setAvances(FALLBACK_AVANCES);
-    setGeojson(normalizeGeoJsonCollection(geo));
+    const normFallbackGeo = normalizeGeoJsonCollection(geo);
+    setGeojson(normFallbackGeo);
+    if (normFallbackGeo.features.length > 0) {
+      setFitTrigger((c) => c + 1);
+    }
     setSelectedLoteNumber(normFallbackLotes[0]?.numero_lote ?? '1');
     document.title = `${FALLBACK_CONFIG.brand_name} | Plano Interactivo`;
     setConfigReady(true);
@@ -318,6 +322,9 @@ export default function App() {
       setAvances(nextAvances);
       setDocumentosLegales(nextDocsLegales);
       setGeojson(normalizedGeo);
+      if (normalizedGeo.features.length > 0) {
+        setFitTrigger((c) => c + 1);
+      }
       setUsingOfflineCache(false);
       setConfigReady(true);
       document.title = `${nextConfig.brand_name} | Plano Interactivo`;
@@ -1160,6 +1167,7 @@ export default function App() {
           config={config}
           lotes={lotes}
           ufRate={ufRate}
+          dolarRate={dolarRate}
           onScrollToMasterplan={() => scrollToSection('plano')}
           onOpenWhatsApp={() => {
             setActiveWhatsAppLoteNumber(

@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { Trees } from 'lucide-react';
 import type { LoteRecord, ProjectConfig } from '../types/parcela';
-import { formatCLP, formatUF } from '../utils/formatters';
+import {
+  computeLoteLivePrices,
+  DEFAULT_DOLAR_RATE,
+  DEFAULT_UF_RATE,
+  formatCLP,
+  formatUF,
+  formatUSD,
+} from '../utils/formatters';
 import { isAiGeneratedMediaUrl } from '../utils/herramientas';
 import { AmuleyLogo } from './AmuleyLogo';
 
@@ -9,6 +16,7 @@ interface HeroSectionProps {
   config: ProjectConfig;
   lotes: LoteRecord[];
   ufRate: number;
+  dolarRate?: number;
   onScrollToMasterplan: () => void;
   onOpenWhatsApp: () => void;
 }
@@ -19,6 +27,7 @@ export function HeroSection({
   config,
   lotes,
   ufRate,
+  dolarRate,
   onScrollToMasterplan,
   onOpenWhatsApp,
 }: HeroSectionProps) {
@@ -27,17 +36,31 @@ export function HeroSection({
   const heroImageUrl =
     (config.hero_image_url && config.hero_image_url.trim()) || DEFAULT_HERO_IMAGE;
 
-  const availableWithPrice = lotes.filter(
-    (l) => l.estado === 'Disponible' && Number(l.precio_uf) > 0
-  );
+  const activeUf = ufRate > 0 ? ufRate : DEFAULT_UF_RATE;
+  const activeDolar = dolarRate && dolarRate > 0 ? dolarRate : DEFAULT_DOLAR_RATE;
+  const availableWithPrice = lotes
+    .filter((l) => l.estado === 'Disponible')
+    .map((l) => computeLoteLivePrices(l, activeUf, activeDolar))
+    .filter((p) => p.clp > 0);
   const poolForMin =
     availableWithPrice.length > 0
       ? availableWithPrice
-      : lotes.filter((l) => Number(l.precio_uf) > 0);
-  const minUf =
-    poolForMin.length > 0 ? Math.min(...poolForMin.map((l) => Number(l.precio_uf))) : 645;
-  const activeUf = ufRate > 0 ? ufRate : 38500;
-  const minClp = Math.round(minUf * activeUf);
+      : lotes
+          .map((l) => computeLoteLivePrices(l, activeUf, activeDolar))
+          .filter((p) => p.clp > 0);
+  const lowestLotPrice =
+    poolForMin.length > 0
+      ? poolForMin.reduce((min, item) => (item.clp < min.clp ? item : min))
+      : {
+          uf: 645,
+          clp: Math.round(645 * activeUf),
+          usd: Math.round((645 * activeUf) / activeDolar),
+          activeUf,
+          activeDolar,
+        };
+  const minUf = lowestLotPrice.uf;
+  const minClp = lowestLotPrice.clp;
+  const minUsd = lowestLotPrice.usd;
 
   const locationParts = [
     config.comuna?.trim(),
@@ -59,7 +82,7 @@ export function HeroSection({
     {
       label: 'Desde',
       value: formatUF(minUf),
-      detail: `≈ ${formatCLP(minClp)} · ${availableWithPrice.length > 0 ? 'Disponible' : 'Referencial'}`,
+      detail: `≈ ${formatCLP(minClp)} · ${formatUSD(minUsd)} USD`,
     },
     {
       label: 'Superficie',

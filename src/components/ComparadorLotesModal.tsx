@@ -2,6 +2,9 @@ import { useEffect } from 'react';
 import { FileText, MessageCircle, Scale, Trash2, X } from 'lucide-react';
 import type { LoteRecord } from '../types/parcela';
 import {
+  computeLoteLivePrices,
+  DEFAULT_DOLAR_RATE,
+  DEFAULT_UF_RATE,
   formatCLP,
   formatSquareMeters,
   formatUF,
@@ -42,8 +45,8 @@ export function ComparadorLotesModal({
 
   if (!open) return null;
 
-  const activeUf = ufRate > 0 ? ufRate : 38500;
-  const activeDolar = dolarRate > 0 ? dolarRate : 950;
+  const activeUf = ufRate > 0 ? ufRate : DEFAULT_UF_RATE;
+  const activeDolar = dolarRate > 0 ? dolarRate : DEFAULT_DOLAR_RATE;
 
   const computedLotes = lotes.map((l) => {
     const totalM2 = roundTo2Decimals(Number(l.superficie_m2 ?? 0));
@@ -52,14 +55,7 @@ export function ComparadorLotesModal({
       ? Math.max(0, roundTo2Decimals(Number(l.superficie_util_m2)))
       : Math.max(0, roundTo2Decimals(totalM2 - servM2));
 
-    const isMasterClp = l.precio_modo_master === 'clp';
-    const clp = isMasterClp
-      ? Math.round(Number(l.precio_clp || 0))
-      : Math.round(Number(l.precio_uf || 0) * activeUf);
-    const uf = isMasterClp
-      ? roundTo2Decimals(clp / activeUf)
-      : roundTo2Decimals(Number(l.precio_uf || 0));
-    const usd = Math.round(clp / activeDolar);
+    const { uf, clp, usd } = computeLoteLivePrices(l, activeUf, activeDolar);
     const ufPorM2 = totalM2 > 0 ? uf / totalM2 : 0;
 
     return {

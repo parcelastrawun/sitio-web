@@ -2,6 +2,9 @@ import { useMemo } from 'react';
 import { BadgeCheck, Clock, Layers, TrendingUp } from 'lucide-react';
 import type { LoteRecord } from '../types/parcela';
 import {
+  computeLoteLivePrices,
+  DEFAULT_DOLAR_RATE,
+  DEFAULT_UF_RATE,
   formatCLP,
   formatIndicatorDate,
   formatSurfaceNumber,
@@ -35,8 +38,8 @@ export function FinancialSummaryBar({
   dolarRate,
   ufFecha,
 }: FinancialSummaryBarProps) {
-  const activeUf = ufRate > 0 ? ufRate : 39850;
-  const activeDolar = dolarRate > 0 ? dolarRate : 965;
+  const activeUf = ufRate > 0 ? ufRate : DEFAULT_UF_RATE;
+  const activeDolar = dolarRate > 0 ? dolarRate : DEFAULT_DOLAR_RATE;
   const formattedDate = formatIndicatorDate(ufFecha);
 
   const summary = useMemo(() => {
@@ -47,17 +50,11 @@ export function FinancialSummaryBar({
 
     for (const lote of lotes) {
       const m2 = Math.max(0, Number(lote.superficie_m2 ?? 0));
-      const isMasterClp = lote.precio_modo_master === 'clp';
-
-      const loteClp = isMasterClp
-        ? Math.round(Math.max(0, Number(lote.precio_clp ?? 0)))
-        : Math.round(Math.max(0, Number(lote.precio_uf ?? 0)) * activeUf);
-
-      const loteUf = isMasterClp
-        ? roundTo2Decimals(loteClp / activeUf)
-        : roundTo2Decimals(Math.max(0, Number(lote.precio_uf ?? 0)));
-
-      const loteUsd = Math.round(loteClp / activeDolar);
+      const { uf: loteUf, clp: loteClp, usd: loteUsd } = computeLoteLivePrices(
+        lote,
+        activeUf,
+        activeDolar
+      );
 
       total.count += 1;
       total.m2 += m2;

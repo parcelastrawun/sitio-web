@@ -14,8 +14,7 @@ import {
 import type { LoteRecord, ParcelaFeature, ProjectConfig } from '../types/parcela';
 import {
   computeFeatureCentroid,
-  DEFAULT_DOLAR_RATE,
-  DEFAULT_UF_RATE,
+  computeLoteLivePrices,
   formatCLP,
   formatSquareMeters,
   formatUF,
@@ -110,12 +109,13 @@ export function ParcelMapPopup({
 
   if (!open || !lote) return null;
 
-  const activeUf = ufRate || DEFAULT_UF_RATE;
-  const activeDolar = dolarRate || DEFAULT_DOLAR_RATE;
-  const effectiveUf = lote.precio_uf;
-  const effectiveClp =
-    lote.precio_modo_master === 'clp' ? lote.precio_clp : Math.round(effectiveUf * activeUf);
-  const effectiveUsd = Math.round(effectiveClp / activeDolar);
+  const {
+    uf: effectiveUf,
+    clp: effectiveClp,
+    usd: effectiveUsd,
+    activeUf,
+    activeDolar,
+  } = computeLoteLivePrices(lote, ufRate, dolarRate);
 
   const superficieUtil = Number.isFinite(lote.superficie_util_m2)
     ? lote.superficie_util_m2
