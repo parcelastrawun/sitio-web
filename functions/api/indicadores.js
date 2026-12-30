@@ -38,7 +38,6 @@ function getTodayIsoDate() {
 async function fetchFromMindicador() {
   const res = await fetch('https://mindicador.cl/api', {
     headers: FETCH_HEADERS,
-    cache: 'no-store',
   });
   if (!res.ok) {
     throw new Error(`mindicador HTTP ${res.status}`);
@@ -68,7 +67,6 @@ async function fetchFromMindicador() {
 async function fetchFromBoostr() {
   const res = await fetch('https://api.boostr.cl/economy/indicators.json', {
     headers: FETCH_HEADERS,
-    cache: 'no-store',
   });
   if (!res.ok) {
     throw new Error(`boostr HTTP ${res.status}`);
@@ -94,7 +92,6 @@ async function fetchFromBoostr() {
 async function fetchDolarFromOpenErApi() {
   const res = await fetch('https://open.er-api.com/v6/latest/USD', {
     headers: FETCH_HEADERS,
-    cache: 'no-store',
   });
   if (!res.ok) {
     throw new Error(`open.er-api HTTP ${res.status}`);
