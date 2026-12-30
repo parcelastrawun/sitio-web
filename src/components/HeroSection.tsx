@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Trees } from 'lucide-react';
 import type { LoteRecord, ProjectConfig } from '../types/parcela';
 import {
@@ -32,9 +32,21 @@ export function HeroSection({
   onOpenWhatsApp,
 }: HeroSectionProps) {
   const [imgError, setImgError] = useState(false);
+  const [videoError, setVideoError] = useState(false);
 
   const heroImageUrl =
     (config.hero_image_url && config.hero_image_url.trim()) || DEFAULT_HERO_IMAGE;
+  const heroVideoUrl = (config.hero_video_url && config.hero_video_url.trim()) || '';
+
+  useEffect(() => {
+    setVideoError(false);
+  }, [heroVideoUrl]);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [heroImageUrl]);
+
+  const showHeroVideo = Boolean(heroVideoUrl && !videoError);
 
   const activeUf = ufRate > 0 ? ufRate : DEFAULT_UF_RATE;
   const activeDolar = dolarRate && dolarRate > 0 ? dolarRate : DEFAULT_DOLAR_RATE;
@@ -108,33 +120,60 @@ export function HeroSection({
       aria-label={`Portada de ${config.brand_name}`}
       className="relative min-h-[600px] lg:min-h-[calc(100vh-96px)] flex flex-col justify-between overflow-hidden bg-[#14281D] text-white border-b border-zinc-200"
     >
-      {!imgError ? (
-        <img
-          src={heroImageUrl}
-          alt={`Vista aérea y entorno de ${config.brand_name}${config.comuna ? `, ${config.comuna}` : ''}`}
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          className="absolute inset-0 w-full h-full object-cover object-center"
-        />
+      {showHeroVideo ? (
+        <>
+          <video
+            key={heroVideoUrl}
+            src={heroVideoUrl}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="auto"
+            poster={heroImageUrl}
+            onError={() => setVideoError(true)}
+            className="absolute inset-0 w-full h-full object-cover object-center hero-video-soft pointer-events-none"
+          />
+          <div
+            className="absolute inset-0 hero-video-mesh pointer-events-none"
+            aria-hidden="true"
+          />
+          <div
+            className="absolute inset-0 hero-video-vignette pointer-events-none"
+            aria-hidden="true"
+          />
+        </>
       ) : (
-        <div
-          className="absolute inset-0 flex items-center justify-center"
-          style={{
-            background:
-              'linear-gradient(135deg, color-mix(in srgb, var(--brand-primary) 72%, black), var(--brand-primary), color-mix(in srgb, var(--brand-primary) 45%, black))',
-          }}
-          aria-hidden="true"
-        >
-          <Trees className="w-24 h-24 text-white/15" />
-        </div>
+        <>
+          {!imgError ? (
+            <img
+              src={heroImageUrl}
+              alt={`Vista aérea y entorno de ${config.brand_name}${config.comuna ? `, ${config.comuna}` : ''}`}
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+          ) : (
+            <div
+              className="absolute inset-0 flex items-center justify-center"
+              style={{
+                background:
+                  'linear-gradient(135deg, color-mix(in srgb, var(--brand-primary) 72%, black), var(--brand-primary), color-mix(in srgb, var(--brand-primary) 45%, black))',
+              }}
+              aria-hidden="true"
+            >
+              <Trees className="w-24 h-24 text-white/15" />
+            </div>
+          )}
+
+          <div
+            className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/45 to-black/85 pointer-events-none"
+            aria-hidden="true"
+          />
+        </>
       )}
 
-      <div
-        className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/45 to-black/85"
-        aria-hidden="true"
-      />
-
-      {isAiGeneratedMediaUrl(heroImageUrl) && (
+      {!showHeroVideo && isAiGeneratedMediaUrl(heroImageUrl) && (
         <span className="absolute top-3 right-4 z-20 px-2.5 py-1 rounded-md bg-black/55 backdrop-blur-xs border border-white/15 text-[11px] font-medium text-white/90">
           Visualización referencial del entorno (IA)
         </span>

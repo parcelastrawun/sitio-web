@@ -22,6 +22,7 @@ import {
   Unlock,
   Upload,
   UserPlus,
+  Video,
   X,
 } from 'lucide-react';
 import { AmuleyLogo } from './AmuleyLogo';
@@ -108,6 +109,7 @@ interface EquipoAdminViewProps {
   }) => Promise<void>;
   onDeleteAvance: (id: string) => Promise<void>;
   onUploadAvanceMedia: (file: File) => Promise<string>;
+  onUploadHeroVideo?: (file: File) => Promise<string>;
   onUploadLegalDoc: (payload: {
     tipo_doc: LegalDocSlotId;
     filename: string;
@@ -143,6 +145,7 @@ export function EquipoAdminView({
   onSaveAvance,
   onDeleteAvance,
   onUploadAvanceMedia,
+  onUploadHeroVideo,
   onUploadLegalDoc,
   onDeleteLegalDoc,
   onOpenLogoModal,
@@ -564,9 +567,11 @@ export function EquipoAdminView({
   const [logoUrl, setLogoUrl] = useState<string>(config.logo_url || '');
   const logoFileInputRef = useRef<HTMLInputElement | null>(null);
   const webHeroFileInputRef = useRef<HTMLInputElement | null>(null);
+  const webHeroVideoFileInputRef = useRef<HTMLInputElement | null>(null);
   const webConectFileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingWebHero, setUploadingWebHero] = useState(false);
+  const [uploadingWebHeroVideo, setUploadingWebHeroVideo] = useState(false);
   const [uploadingWebConect, setUploadingWebConect] = useState(false);
   const [logoUploadMsg, setLogoUploadMsg] = useState<string | null>(null);
   const [logoUploadErr, setLogoUploadErr] = useState<string | null>(null);
@@ -623,6 +628,7 @@ export function EquipoAdminView({
   const [webHeroImgUrl, setWebHeroImgUrl] = useState(
     config.hero_image_url || '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg'
   );
+  const [webHeroVideoUrl, setWebHeroVideoUrl] = useState(config.hero_video_url || '');
   const [webMarqueeText, setWebMarqueeText] = useState(
     config.marquee_text || buildDefaultMarquee(config)
   );
@@ -880,6 +886,31 @@ export function EquipoAdminView({
     }
   };
 
+  const handleWebHeroVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!onUploadHeroVideo) {
+      setWebContentMsg('El cargador de video MP4 no está disponible en este momento.');
+      return;
+    }
+    setUploadingWebHeroVideo(true);
+    setWebContentMsg(null);
+    try {
+      const uploadedUrl = await onUploadHeroVideo(file);
+      setWebHeroVideoUrl(uploadedUrl);
+      setWebContentMsg(
+        'Video MP4 de portada subido a R2. Haz clic en "Guardar Contenido Web" para publicarlo en vivo.'
+      );
+    } catch (err) {
+      setWebContentMsg(
+        err instanceof Error ? err.message : 'No se pudo subir el video MP4 de portada.'
+      );
+    } finally {
+      setUploadingWebHeroVideo(false);
+      if (webHeroVideoFileInputRef.current) webHeroVideoFileInputRef.current.value = '';
+    }
+  };
+
   const handleWebConectFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -912,6 +943,7 @@ export function EquipoAdminView({
         project_legal: projectLegal,
         marquee_text: webMarqueeText,
         hero_image_url: webHeroImgUrl,
+        hero_video_url: webHeroVideoUrl.trim(),
         conectividad_image_url: webConectImgUrl,
         whatsapp_number: webWhatsappNum,
         contact_email: webContactoEmail,
@@ -973,6 +1005,7 @@ export function EquipoAdminView({
     setWebHeroDesc(config.contenido_web?.hero?.description || '');
     setWebHeroHitos(buildDefaultHeroHitos(config));
     setWebHeroImgUrl(config.hero_image_url || '');
+    setWebHeroVideoUrl(config.hero_video_url || '');
     setWebMarqueeText(config.marquee_text || buildDefaultMarquee(config));
     setWebConectTag(
       config.contenido_web?.conectividad?.tag || `Conectividad y entorno · ${buildDefaultLocationBadge(config)}`
@@ -1868,6 +1901,81 @@ export function EquipoAdminView({
                   {webHeroImgUrl && (
                     <div className="relative aspect-video max-w-md rounded-xl overflow-hidden border border-zinc-200 bg-zinc-900">
                       <img src={webHeroImgUrl} alt="Hero" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2 pt-3 border-t border-zinc-200/80">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <span className="text-xs font-semibold text-zinc-700 flex items-center gap-1.5">
+                        <Video className="w-3.5 h-3.5 text-[#2D6A4F]" aria-hidden="true" />
+                        <span>Video de Portada Inicial (MP4 H.264)</span>
+                      </span>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        Opcional · Solo se reproduce en la portada inicial (máx. 15 MB) con filtros anti-pixelado automáticos.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={webHeroVideoFileInputRef}
+                        type="file"
+                        accept="video/mp4,.mp4"
+                        onChange={handleWebHeroVideoFileUpload}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingWebHeroVideo}
+                        onClick={() => webHeroVideoFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {uploadingWebHeroVideo ? 'Subiendo MP4 a R2...' : 'Subir clip MP4 a R2'}
+                        </span>
+                      </button>
+                      {webHeroVideoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWebHeroVideoUrl('');
+                            setWebContentMsg(
+                              'Video de portada quitado. Haz clic en "Guardar Contenido Web" para volver a la fotografía estática.'
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Quitar video</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={webHeroVideoUrl}
+                    onChange={(e) => setWebHeroVideoUrl(e.target.value)}
+                    placeholder="Sin video (se muestra la fotografía estática) o /api/proyecto?media=..."
+                    className="w-full px-3.5 py-2 text-xs font-mono-nums border border-zinc-300 rounded-lg"
+                  />
+                  {webHeroVideoUrl && (
+                    <div className="relative aspect-video max-w-md rounded-xl overflow-hidden border border-zinc-200 bg-zinc-900">
+                      <video
+                        key={webHeroVideoUrl}
+                        src={webHeroVideoUrl}
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                        poster={webHeroImgUrl || undefined}
+                        className="w-full h-full object-cover hero-video-soft pointer-events-none"
+                      />
+                      <div className="absolute inset-0 hero-video-mesh pointer-events-none" aria-hidden="true" />
+                      <div className="absolute inset-0 hero-video-vignette pointer-events-none" aria-hidden="true" />
+                      <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/65 text-[10px] font-medium text-white/90">
+                        Vista previa con 3 capas anti-pixelado
+                      </span>
                     </div>
                   )}
                 </div>

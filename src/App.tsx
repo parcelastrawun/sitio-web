@@ -832,6 +832,45 @@ export default function App() {
     return data.url;
   };
 
+  const handleUploadHeroVideo = async (file: File): Promise<string> => {
+    const isMp4 =
+      file.type === 'video/mp4' || file.name.toLowerCase().endsWith('.mp4');
+    if (!isMp4) {
+      throw new Error('Selecciona un archivo de video en formato MP4 (H.264).');
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      throw new Error('El clip MP4 supera el máximo recomendado de 15 MB para portada web.');
+    }
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const chunkSize = 0x8000;
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    const base64Data = btoa(binary);
+
+    const res = await fetch('/api/admin/actualizar', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: JSON.stringify({
+        tipo: 'hero_upload_video',
+        proyecto_id: activeProyectoId,
+        filename: file.name,
+        contentType: 'video/mp4',
+        base64Data,
+      }),
+    });
+    const data = (await res.json()) as { url?: string; error?: string };
+    if (!res.ok || !data.url) {
+      throw new Error(data.error || 'Error al subir el video MP4 a R2.');
+    }
+    return data.url;
+  };
+
   const handleUploadLegalDoc = async (payload: {
     tipo_doc: LegalDocSlotId;
     filename: string;
@@ -934,6 +973,7 @@ export default function App() {
           onSaveAvance={handleSaveAvance}
           onDeleteAvance={handleDeleteAvance}
           onUploadAvanceMedia={handleUploadAvanceMedia}
+          onUploadHeroVideo={handleUploadHeroVideo}
           onUploadLegalDoc={handleUploadLegalDoc}
           onDeleteLegalDoc={handleDeleteLegalDoc}
           onLotesUpdated={(updatedLotes) => {
