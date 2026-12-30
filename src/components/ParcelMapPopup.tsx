@@ -223,8 +223,18 @@ export function ParcelMapPopup({
         )}
 
         {/* Precio UF / CLP / USD */}
-        <div className="rounded-xl border border-stone-200/70 bg-stone-50/80 p-3.5 space-y-1">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500 font-medium">
+        <div
+          className={`rounded-xl border p-3.5 space-y-1 ${
+            isVendido
+              ? 'border-stone-200/70 bg-stone-50/80'
+              : 'theme-price-card shadow-xs'
+          }`}
+        >
+          <p
+            className={`text-[10px] uppercase tracking-wider font-medium ${
+              isVendido ? 'text-stone-500' : 'opacity-80'
+            }`}
+          >
             {isVendido ? 'Estado comercial' : 'Valor de inversión'}
           </p>
           {isVendido ? (
@@ -237,16 +247,16 @@ export function ParcelMapPopup({
           ) : (
             <>
               <div className="flex flex-wrap items-baseline justify-between gap-2 pt-0.5">
-                <span className="font-mono-nums tabular-nums text-2xl font-semibold tracking-tight text-stone-900">
+                <span className="font-mono-nums tabular-nums text-2xl font-semibold tracking-tight">
                   {formatCLP(effectiveClp)}
                 </span>
-                <span className="font-mono-nums tabular-nums text-sm font-semibold text-stone-700">
+                <span className="font-mono-nums tabular-nums text-sm font-semibold opacity-95">
                   {formatUF(effectiveUf)}
                 </span>
               </div>
-              <p className="font-mono-nums tabular-nums text-xs text-stone-500">
+              <p className="font-mono-nums tabular-nums text-xs opacity-85">
                 ≈ {formatUSD(effectiveUsd)} USD{' '}
-                <span className="text-[11px] text-stone-400">
+                <span className="text-[11px] opacity-80">
                   (T/C ref. ${activeDolar.toLocaleString('es-CL')})
                 </span>
               </p>
