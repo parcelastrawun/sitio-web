@@ -31,6 +31,8 @@ interface MemoriaItem {
   id: number;
   pregunta_clave: string;
   respuesta_entrenada: string;
+  categoria?: string;
+  variaciones?: string;
   aprobada: number;
   valoracion: number;
   created_at: string;
@@ -140,7 +142,10 @@ export function AsistenteParcelas({
   // Training state
   const [memoriaList, setMemoriaList] = useState<MemoriaItem[]>([]);
   const [trainPregunta, setTrainPregunta] = useState('');
+  const [trainCategoria, setTrainCategoria] = useState('');
+  const [trainVariaciones, setTrainVariaciones] = useState('');
   const [trainRespuesta, setTrainRespuesta] = useState('');
+  const [trainAprobada, setTrainAprobada] = useState<0 | 1>(1);
   const [trainEditId, setTrainEditId] = useState<number | null>(null);
   const [trainMsg, setTrainMsg] = useState<string | null>(null);
   const [trainLoading, setTrainLoading] = useState(false);
@@ -311,22 +316,61 @@ export function AsistenteParcelas({
           id: trainEditId,
           pregunta_clave: p,
           respuesta_entrenada: r,
-          aprobada: 1,
+          categoria: trainCategoria.trim(),
+          variaciones: trainVariaciones.trim(),
+          aprobada: trainAprobada,
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'No se pudo guardar el entrenamiento.');
       }
-      setTrainMsg('✓ Memoria oficial guardada y aprobada exitosamente.');
+      setTrainMsg(
+        trainAprobada === 1
+          ? '✓ Memoria oficial guardada y aprobada exitosamente.'
+          : '✓ Memoria guardada como pendiente de revisión (aprobada = 0).'
+      );
       setTrainPregunta('');
+      setTrainCategoria('');
+      setTrainVariaciones('');
       setTrainRespuesta('');
+      setTrainAprobada(1);
       setTrainEditId(null);
       loadMemoriaList(adminKeyInput.trim());
     } catch (err) {
       setTrainMsg(err instanceof Error ? err.message : 'Error al guardar.');
     } finally {
       setTrainLoading(false);
+    }
+  };
+
+  const handleQuickApproveMemoria = async (item: MemoriaItem) => {
+    setTrainMsg(null);
+    try {
+      const res = await fetch('/api/asistente', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': adminKeyInput.trim(),
+        },
+        body: JSON.stringify({
+          action: 'train',
+          id: item.id,
+          pregunta_clave: item.pregunta_clave,
+          respuesta_entrenada: item.respuesta_entrenada,
+          categoria: item.categoria || '',
+          variaciones: item.variaciones || '',
+          aprobada: 1,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'No se pudo aprobar el registro.');
+      }
+      setTrainMsg(`✓ Registro #${item.id} aprobado y activo en Capa 2.`);
+      loadMemoriaList(adminKeyInput.trim());
+    } catch (err) {
+      setTrainMsg(err instanceof Error ? err.message : 'Error al aprobar.');
     }
   };
 
@@ -471,14 +515,38 @@ export function AsistenteParcelas({
                         {trainEditId ? `Editando Memoria #${trainEditId}` : 'Nueva Respuesta Oficial'}
                       </h5>
                       <div>
-                        <label className="block font-semibold text-stone-700 mb-1">Tema / Pregunta Clave (separado por comas)</label>
+                        <label className="block font-semibold text-stone-700 mb-1">Tema / Pregunta Clave</label>
                         <input
                           type="text"
                           value={trainPregunta}
                           onChange={(e) => setTrainPregunta(e.target.value)}
-                          placeholder="ej. agua, pozo, luz, reserva, notaria"
+                          placeholder="ej. agua, pozo profundo, reserva, notaría"
                           className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none"
                         />
+                      </div>
+                      <div className="grid grid-cols-1 gap-2.5">
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">Categoría</label>
+                          <input
+                            type="text"
+                            value={trainCategoria}
+                            onChange={(e) => setTrainCategoria(e.target.value)}
+                            placeholder="ej. agua, legal, financiamiento, visitas"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Variaciones / Sinónimos (separados por coma)
+                          </label>
+                          <input
+                            type="text"
+                            value={trainVariaciones}
+                            onChange={(e) => setTrainVariaciones(e.target.value)}
+                            placeholder="ej. pozo profundo, puntera, napa, agua potable"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none"
+                          />
+                        </div>
                       </div>
                       <div>
                         <label className="block font-semibold text-stone-700 mb-1">Respuesta Oficial Asistida</label>
@@ -490,13 +558,32 @@ export function AsistenteParcelas({
                           className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none"
                         />
                       </div>
+                      <label className="flex items-center gap-2 text-[11px] font-medium text-stone-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={trainAprobada === 1}
+                          onChange={(e) => setTrainAprobada(e.target.checked ? 1 : 0)}
+                          className="accent-[var(--brand-primary,#2D6A4F)]"
+                        />
+                        <span>
+                          Aprobada y activa en Capa 2 (desmarca para dejar pendiente de revisión)
+                        </span>
+                      </label>
                       <div className="flex gap-2 pt-1">
                         <button
                           type="submit"
                           disabled={trainLoading}
                           className="theme-btn-primary flex-1 py-2 font-semibold rounded-xl transition-colors disabled:opacity-50"
                         >
-                          {trainLoading ? 'Guardando...' : trainEditId ? 'Actualizar Memoria' : 'Guardar y Aprobar'}
+                          {trainLoading
+                            ? 'Guardando...'
+                            : trainEditId
+                            ? trainAprobada === 1
+                              ? 'Actualizar y Aprobar'
+                              : 'Guardar como Pendiente'
+                            : trainAprobada === 1
+                            ? 'Guardar y Aprobar'
+                            : 'Guardar Pendiente'}
                         </button>
                         {trainEditId && (
                           <button
@@ -504,7 +591,10 @@ export function AsistenteParcelas({
                             onClick={() => {
                               setTrainEditId(null);
                               setTrainPregunta('');
+                              setTrainCategoria('');
+                              setTrainVariaciones('');
                               setTrainRespuesta('');
+                              setTrainAprobada(1);
                             }}
                             className="px-3 py-2 bg-stone-100 text-stone-700 rounded-xl hover:bg-stone-200"
                           >
@@ -517,20 +607,59 @@ export function AsistenteParcelas({
                     <div className="space-y-2">
                       <h5 className="font-bold text-stone-900">Memoria Registrada ({memoriaList.length})</h5>
                       {memoriaList.map((m) => (
-                        <div key={m.id} className="bg-white p-3 rounded-xl border border-stone-200 flex items-start justify-between gap-3">
-                          <div className="space-y-1 flex-1">
-                            <div className="font-semibold text-stone-900">🔑 {m.pregunta_clave}</div>
+                        <div
+                          key={m.id}
+                          className={`bg-white p-3 rounded-xl border flex items-start justify-between gap-3 ${
+                            m.aprobada === 1 ? 'border-stone-200' : 'border-amber-300 bg-amber-50/40'
+                          }`}
+                        >
+                          <div className="space-y-1 flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${
+                                  m.aprobada === 1
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-amber-100 text-amber-900 border-amber-300'
+                                }`}
+                              >
+                                {m.aprobada === 1 ? 'Aprobada' : 'Pendiente'}
+                              </span>
+                              {m.categoria && (
+                                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-700 border border-stone-200">
+                                  {m.categoria}
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-semibold text-stone-900 break-words">🔑 {m.pregunta_clave}</div>
+                            {m.variaciones && (
+                              <div className="text-[10px] text-stone-500 break-words">
+                                Sinónimos: {m.variaciones}
+                              </div>
+                            )}
                             <div className="text-stone-600 line-clamp-2">{m.respuesta_entrenada}</div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
+                            {m.aprobada !== 1 && (
+                              <button
+                                type="button"
+                                onClick={() => void handleQuickApproveMemoria(m)}
+                                className="p-1.5 text-emerald-700 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                                title="Aprobar y activar"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
                                 setTrainEditId(m.id);
                                 setTrainPregunta(m.pregunta_clave);
+                                setTrainCategoria(m.categoria || '');
+                                setTrainVariaciones(m.variaciones || '');
                                 setTrainRespuesta(m.respuesta_entrenada);
+                                setTrainAprobada(m.aprobada === 1 ? 1 : 0);
                               }}
-                              className="p-1.5 text-stone-500 hover:text-stone-900 hover:bg-stone-100 rounded-lg"
+                              className="p-1.5 text-stone-500 hover:text-stone-900 hover:bg-stone-100 rounded-lg cursor-pointer"
                               title="Editar"
                             >
                               <Pencil className="w-3.5 h-3.5" />
@@ -538,7 +667,7 @@ export function AsistenteParcelas({
                             <button
                               type="button"
                               onClick={() => handleDeleteMemoria(m.id)}
-                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"
+                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
                               title="Eliminar"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
