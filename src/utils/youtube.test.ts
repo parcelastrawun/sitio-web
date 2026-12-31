@@ -32,17 +32,31 @@ test('extractYouTubeVideoId accepts raw 11-char video ID', () => {
   assert.equal(res.isShort, false);
 });
 
+test('extractYouTubeVideoId parses 360 youtu.be link with si parameter', () => {
+  const res = extractYouTubeVideoId('https://youtu.be/rYhUSjkMhTE?si=RMDbwm6n_rA5O4SO');
+  assert.equal(res.videoId, 'rYhUSjkMhTE');
+  assert.equal(res.isShort, false);
+});
+
+test('extractYouTubeVideoId parses full HTML iframe embed code', () => {
+  const html =
+    '<iframe width="560" height="315" src="https://www.youtube.com/embed/rYhUSjkMhTE?si=RMDbwm6n_rA5O4SO&amp;rel=0" title="YouTube video player" frameborder="0" allowfullscreen></iframe>';
+  const res = extractYouTubeVideoId(html);
+  assert.equal(res.videoId, 'rYhUSjkMhTE');
+  assert.equal(res.isShort, false);
+});
+
 test('extractYouTubeVideoId returns null for invalid strings', () => {
   const res = extractYouTubeVideoId('https://example.com/not-youtube');
   assert.equal(res.videoId, null);
   assert.equal(res.isShort, false);
 });
 
-test('getYouTubeEmbedUrl builds privacy-enhanced nocookie embed with rel=0', () => {
-  const url = getYouTubeEmbedUrl('dQw4w9WgXcQ');
+test('getYouTubeEmbedUrl builds standard embed URL with rel=0, modestbranding=1 and playsinline=1 for 360° support', () => {
+  const url = getYouTubeEmbedUrl('rYhUSjkMhTE');
   assert.equal(
     url,
-    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&modestbranding=1'
+    'https://www.youtube.com/embed/rYhUSjkMhTE?rel=0&modestbranding=1&playsinline=1'
   );
 });
 

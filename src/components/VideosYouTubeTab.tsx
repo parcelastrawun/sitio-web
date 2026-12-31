@@ -98,16 +98,22 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
       return;
     }
 
+    const isShortFinal = editIsShort || parsed.isShort;
+    const rawTrimmed = editUrl.trim();
+    const cleanStoredUrl = /<iframe\b/i.test(rawTrimmed)
+      ? getYouTubeWatchUrl(parsed.videoId, isShortFinal)
+      : rawTrimmed;
+
     setVideos((prev) =>
       prev.map((v) =>
         v.id === id
           ? {
               ...v,
-              youtube_url: editUrl.trim(),
+              youtube_url: cleanStoredUrl,
               video_id: parsed.videoId!,
               titulo: editTitulo.trim(),
               descripcion: editDescripcion.trim(),
-              is_short: editIsShort || parsed.isShort,
+              is_short: isShortFinal,
             }
           : v
       )
@@ -123,7 +129,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
     const parsed = extractYouTubeVideoId(newUrl);
     if (!parsed.videoId) {
       setFormError(
-        'URL no válida. Puedes pegar enlaces tipo https://www.youtube.com/watch?v=..., youtu.be/..., shorts/... o el ID de 11 caracteres.'
+        'Enlace o código no válido. Pega una URL de YouTube (watch?v=..., youtu.be/..., embed/..., shorts/...), un código <iframe> completo o el ID de 11 caracteres.'
       );
       return;
     }
@@ -133,13 +139,19 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
       return;
     }
 
+    const isShortFinal = newIsShort || parsed.isShort;
+    const rawTrimmed = newUrl.trim();
+    const cleanStoredUrl = /<iframe\b/i.test(rawTrimmed)
+      ? getYouTubeWatchUrl(parsed.videoId, isShortFinal)
+      : rawTrimmed;
+
     const newVideoItem: VideoPromocional = {
       id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      youtube_url: newUrl.trim(),
+      youtube_url: cleanStoredUrl,
       video_id: parsed.videoId,
       titulo: newTitulo.trim(),
       descripcion: newDescripcion.trim(),
-      is_short: newIsShort || parsed.isShort,
+      is_short: isShortFinal,
       activo: newActivo,
       orden: videos.length + 1,
     };
@@ -312,7 +324,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
                     type="text"
                     value={newUrl}
                     onChange={(e) => handleUrlChange(e.target.value)}
-                    placeholder="Ej. https://www.youtube.com/watch?v=dQw4w9WgXcQ o https://youtu.be/..."
+                    placeholder="Ej. https://youtu.be/..., youtube.com/watch?v=..., embed/... o código <iframe> completo"
                     className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-stone-300 focus:border-[#2D6A4F] focus:ring-1 focus:ring-[#2D6A4F] outline-hidden"
                   />
                   {previewVideoId && (
@@ -322,7 +334,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
                   )}
                 </div>
                 <p className="text-[11px] text-stone-500 mt-1">
-                  Acepta enlaces completos, enlaces móviles, acortados (youtu.be), Shorts o ID directo de 11 caracteres.
+                  Acepta enlaces estándar, acortados (youtu.be), embed, Shorts, videos 360°, código HTML &lt;iframe&gt; completo o ID directo de 11 caracteres.
                 </p>
               </div>
 
@@ -392,8 +404,9 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
                     <iframe
                       src={getYouTubeEmbedUrl(previewVideoId)}
                       title="Preview"
-                      className="w-full h-full border-0"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      className="block w-full h-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; xr-spatial-tracking; fullscreen"
+                      referrerPolicy="strict-origin-when-cross-origin"
                       allowFullScreen
                     />
                   </div>
@@ -476,11 +489,12 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
-                        <label className="block text-[11px] font-bold text-stone-600 mb-1">URL / Enlace</label>
+                        <label className="block text-[11px] font-bold text-stone-600 mb-1">URL / Código &lt;iframe&gt;</label>
                         <input
                           type="text"
                           value={editUrl}
                           onChange={(e) => setEditUrl(e.target.value)}
+                          placeholder="URL de YouTube o código <iframe>"
                           className="w-full px-3 py-1.5 text-xs rounded-lg border border-stone-300 bg-white"
                         />
                       </div>

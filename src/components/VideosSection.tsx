@@ -2,10 +2,22 @@ import { useState } from 'react';
 import { Film, Play, Sparkles } from 'lucide-react';
 import type { VideoPromocional } from '../types/parcela';
 import {
+  extractYouTubeVideoId,
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
   sortVideos,
 } from '../utils/youtube';
+
+const YOUTUBE_IFRAME_ALLOW =
+  'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; xr-spatial-tracking; fullscreen';
+
+function resolveCleanVideoId(video: VideoPromocional): string {
+  return (
+    extractYouTubeVideoId(video.video_id).videoId ??
+    extractYouTubeVideoId(video.youtube_url).videoId ??
+    String(video.video_id ?? '').trim()
+  );
+}
 
 interface VideosSectionProps {
   videos?: VideoPromocional[];
@@ -67,10 +79,11 @@ function LayoutOneVideo({ video }: { video: VideoPromocional }) {
         }`}
       >
         <iframe
-          src={getYouTubeEmbedUrl(video.video_id)}
+          src={getYouTubeEmbedUrl(resolveCleanVideoId(video))}
           title={video.titulo}
-          className="w-full h-full border-0"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          className="block w-full h-full border-0"
+          allow={YOUTUBE_IFRAME_ALLOW}
+          referrerPolicy="strict-origin-when-cross-origin"
           allowFullScreen
           loading="lazy"
         />
@@ -115,10 +128,11 @@ function LayoutTwoVideos({ videos }: { videos: VideoPromocional[] }) {
               }`}
             >
               <iframe
-                src={getYouTubeEmbedUrl(video.video_id)}
+                src={getYouTubeEmbedUrl(resolveCleanVideoId(video))}
                 title={video.titulo}
-                className="w-full h-full border-0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                className="block w-full h-full border-0"
+                allow={YOUTUBE_IFRAME_ALLOW}
+                referrerPolicy="strict-origin-when-cross-origin"
                 allowFullScreen
                 loading="lazy"
               />
@@ -168,10 +182,11 @@ function LayoutThreeVideos({ videos }: { videos: VideoPromocional[] }) {
           }`}
         >
           <iframe
-            src={getYouTubeEmbedUrl(currentVideo.video_id)}
+            src={getYouTubeEmbedUrl(resolveCleanVideoId(currentVideo))}
             title={currentVideo.titulo}
-            className="w-full h-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            className="block w-full h-full border-0"
+            allow={YOUTUBE_IFRAME_ALLOW}
+            referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
             loading="lazy"
           />
@@ -211,7 +226,7 @@ function LayoutThreeVideos({ videos }: { videos: VideoPromocional[] }) {
         <div className="flex flex-col gap-3.5">
           {videos.map((vid, idx) => {
             const isSelected = selectedIdx === idx;
-            const thumbUrl = getYouTubeThumbnailUrl(vid.video_id);
+            const thumbUrl = getYouTubeThumbnailUrl(resolveCleanVideoId(vid));
 
             return (
               <button
@@ -307,10 +322,11 @@ function LayoutFourPlusVideos({ videos }: { videos: VideoPromocional[] }) {
           }`}
         >
           <iframe
-            src={getYouTubeEmbedUrl(currentVideo.video_id)}
+            src={getYouTubeEmbedUrl(resolveCleanVideoId(currentVideo))}
             title={currentVideo.titulo}
-            className="w-full h-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            className="block w-full h-full border-0"
+            allow={YOUTUBE_IFRAME_ALLOW}
+            referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
             loading="lazy"
           />
@@ -354,7 +370,7 @@ function LayoutFourPlusVideos({ videos }: { videos: VideoPromocional[] }) {
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 sm:gap-4">
           {videos.map((vid, idx) => {
             const isSelected = selectedIdx === idx;
-            const thumbUrl = getYouTubeThumbnailUrl(vid.video_id);
+            const thumbUrl = getYouTubeThumbnailUrl(resolveCleanVideoId(vid));
 
             return (
               <button
