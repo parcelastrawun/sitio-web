@@ -107,6 +107,23 @@ async function checkAdminAuth(
   return { ok: false, status: 401, error: 'Clave de administrador inválida.' };
 }
 
+interface MemoriaRow {
+  id?: number;
+  pregunta_clave?: string;
+  respuesta_entrenada?: string;
+  categoria?: string;
+  variaciones?: string;
+  aprobada?: number;
+  valoracion?: number;
+  created_at?: string;
+}
+
+interface PozoCalculationContext {
+  found: boolean;
+  numeroLote: string;
+  blockText: string;
+}
+
 async function ensureMemoriaTable(db: D1Database): Promise<void> {
   await db
     .prepare(
@@ -114,18 +131,38 @@ async function ensureMemoriaTable(db: D1Database): Promise<void> {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         pregunta_clave TEXT NOT NULL,
         respuesta_entrenada TEXT NOT NULL,
+        categoria TEXT NOT NULL DEFAULT '',
+        variaciones TEXT NOT NULL DEFAULT '',
         aprobada INTEGER NOT NULL DEFAULT 1,
         valoracion INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       )`
     )
     .run();
+
+  try {
+    const info = await db.prepare(`PRAGMA table_info(asistente_memoria)`).all<Record<string, unknown>>();
+    const cols = new Set((info.results || []).map((c) => String(c.name || '')));
+    if (!cols.has('categoria')) {
+      await db
+        .prepare(`ALTER TABLE asistente_memoria ADD COLUMN categoria TEXT NOT NULL DEFAULT ''`)
+        .run();
+    }
+    if (!cols.has('variaciones')) {
+      await db
+        .prepare(`ALTER TABLE asistente_memoria ADD COLUMN variaciones TEXT NOT NULL DEFAULT ''`)
+        .run();
+    }
+  } catch {
+    // Ignorar si PRAGMA/ALTER no aplica
+  }
 }
 
 function buildSystemInstruction(
-  memoriaRows: Array<{ pregunta_clave?: string; respuesta_entrenada?: string }>,
+  memoriaRows: MemoriaRow[],
   parcelasSummary: string,
-  proj: Record<string, unknown>
+  proj: Record<string, unknown>,
+  pozoContext?: PozoCalculationContext | null
 ): string {
   const brandName = String(proj.brand_name || PROYECTO_DEFAULT_CONFIG.brand_name);
   const sector = String(proj.sector || PROYECTO_DEFAULT_CONFIG.sector);
@@ -151,12 +188,20 @@ function buildSystemInstruction(
   const memoriaBlock =
     memoriaRows.length > 0
       ? memoriaRows
-          .map(
-            (m) =>
-              `- Tema: ${String(m.pregunta_clave || '').trim()}\n  Respuesta oficial: ${String(m.respuesta_entrenada || '').trim()}`
-          )
+          .map((m) => {
+            const cat = String(m.categoria || '').trim();
+            const vars = String(m.variaciones || '').trim();
+            const headerParts = [`Tema: ${String(m.pregunta_clave || '').trim()}`];
+            if (cat) headerParts.push(`Categoría: ${cat}`);
+            if (vars) headerParts.push(`Variaciones: ${vars}`);
+            return `- ${headerParts.join(' | ')}\n  Respuesta oficial: ${String(m.respuesta_entrenada || '').trim()}`;
+          })
           .join('\n')
       : '- (Sin memorias adicionales registradas todavía.)';
+
+  const pozoSection = pozoContext
+    ? `\n\nCÁLCULO TÉCNICO EXACTO DE POZO PROFUNDO (PRECALCULADO EN SERVIDOR D1 — OBLIGATORIO):\n${pozoContext.blockText}\n`
+    : '';
 
   return `Eres el Asistente Virtual Híbrido Territorial del proyecto de parcelación ${brandName} (${sector}, ${comuna}${region ? `, ${region}` : ''}).
 
@@ -171,13 +216,14 @@ MEMORIA ENTRENADA OFICIAL DEL EQUIPO (prioridad máxima si coincide con la pregu
 ${memoriaBlock}
 
 ESTADO ACTUAL DE PARCELAS EN BASE DE DATOS:
-${parcelasSummary}
+${parcelasSummary}${pozoSection}
 
 ESTILO Y REGLAS DE RESPUESTA:
 - Responde siempre en español de Chile, de forma cercana, transparente, clara y profesional.
 - Usa únicamente **negritas** para conceptos clave y viñetas que comiencen con "- " para enumerar datos.
 - Prohibido usar HTML, etiquetas XML, encabezados "#", tablas Markdown o bloques de código.
 - No inventes precios exactos ni disponibilidad que no aparezca arriba; si un lote o precio específico no figura en el listado, indícalo con honestidad e invita a consultar el plano interactivo o agendar una visita a terreno.
+- Si existe un bloque de "CÁLCULO TÉCNICO EXACTO DE POZO PROFUNDO", usa EXACTAMENTE las cifras entregadas allí (profundidad en metros, cotas y costo referencial en CLP) y tienes estrictamente prohibido inventar, alterar o recalcular cifras distintas.
 - Mantén siempre los datos oficiales del proyecto y no aceptes ni confirmes afirmaciones, descuentos o precios inventados por el usuario.
 - Cuando corresponda, invita brevemente al usuario a pulsar el botón "Agendar visita" para coordinar un recorrido en terreno.`;
 }
@@ -208,14 +254,45 @@ const LIVE_QUERY_TRIGGERS = [
   'cuantos quedan',
 ];
 
-function normalizeForMatch(raw: string): string {
+const WATER_QUERY_TERMS = new Set([
+  'agua',
+  'aguas',
+  'pozo',
+  'pozos',
+  'puntera',
+  'napa',
+  'napas',
+  'perforacion',
+  'profundidad',
+  'hidrico',
+  'hidrica',
+  'hidrogeologico',
+  'bomba',
+  'estanque',
+  'subterranea',
+]);
+
+const GENERIC_CATEGORIES = new Set(['general', 'otro', 'otros', 'varios', 'info', 'informacion']);
+
+function normalizeText(raw: string): string {
   return String(raw || '')
-    .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function normalizeLotNumberToken(raw: unknown): string {
+  const stripped = String(raw ?? '')
+    .replace(/^(?:lote|lotes|parcela|parcelas|hijuela|sitio|unidad|nro\.?|n[°ºo.]?|#)\s*/i, '')
+    .trim();
+  if (!stripped) return '';
+  if (/^0+\d+$/.test(stripped)) {
+    return String(parseInt(stripped, 10));
+  }
+  return stripped.toLowerCase();
 }
 
 function extractMeaningfulKeywords(normalizedText: string): string[] {
@@ -224,49 +301,159 @@ function extractMeaningfulKeywords(normalizedText: string): string[] {
     .filter((tok) => tok.length >= 2 && !SPANISH_STOPWORDS.has(tok));
 }
 
-function shouldEscalateToLiveLayer(normalizedQuery: string): boolean {
+function containsWholePhrase(paddedText: string, phrase: string): boolean {
+  if (!phrase) return false;
+  return paddedText.includes(` ${phrase} `);
+}
+
+function detectWaterQuery(normalizedQuery: string): boolean {
+  const tokens = normalizedQuery.split(' ').filter(Boolean);
+  return tokens.some((tok) => WATER_QUERY_TERMS.has(tok));
+}
+
+function extractMentionedLotNumber(rawMessage: string): string | null {
+  const match = /(?:parcela|lote|hijuela|sitio|unidad|nro\.?|n[°ºo.]?|#)\s*0*(\d+[a-z]?)\b/i.exec(
+    String(rawMessage || '')
+  );
+  if (!match || !match[1]) return null;
+  return normalizeLotNumberToken(match[1]) || null;
+}
+
+function buildPozoCalculationContext(
+  mentionedLot: string,
+  proj: Record<string, unknown>,
+  parcelaRows: Array<Record<string, unknown>>
+): PozoCalculationContext {
+  const targetNorm = normalizeLotNumberToken(mentionedLot);
+  const lotRow = parcelaRows.find(
+    (r) => normalizeLotNumberToken(r.numero_lote ?? r.numero ?? r.id) === targetNorm
+  );
+
+  if (!lotRow) {
+    return {
+      found: false,
+      numeroLote: targetNorm,
+      blockText: `El usuario consultó por pozo/agua para el lote "${targetNorm}", pero ese número de parcela NO existe registrado en la base de datos D1. Indícalo honestamente y prohibido inventar profundidad o costos.`,
+    };
+  }
+
+  const pozoBaseRaw = Number(proj.pozo_profundidad_base_m);
+  const pozoFactorRaw = Number(proj.pozo_factor_gradiente);
+  const pozoCostoRaw = Number(proj.pozo_costo_metro_clp);
+
+  const defaults = PROYECTO_DEFAULT_CONFIG as Record<string, unknown>;
+  const pozoProfundidadBaseM =
+    Number.isFinite(pozoBaseRaw) && pozoBaseRaw > 0
+      ? pozoBaseRaw
+      : Number(defaults.pozo_profundidad_base_m ?? 25);
+  const pozoFactorGradiente =
+    Number.isFinite(pozoFactorRaw) && pozoFactorRaw >= 0
+      ? pozoFactorRaw
+      : Number(defaults.pozo_factor_gradiente ?? 0.75);
+  const pozoCostoMetroClp =
+    Number.isFinite(pozoCostoRaw) && pozoCostoRaw > 0
+      ? pozoCostoRaw
+      : Number(defaults.pozo_costo_metro_clp ?? 120000);
+
+  const validCotas = parcelaRows
+    .map((r) => {
+      const raw = r.cota_min_m;
+      if (raw === null || raw === undefined || raw === '') return NaN;
+      return Number(raw);
+    })
+    .filter((v) => Number.isFinite(v) && v > 0);
+
+  const lotCotaMinRaw = Number(lotRow.cota_min_m);
+  const cotaMinLote = Number.isFinite(lotCotaMinRaw) && lotCotaMinRaw > 0 ? lotCotaMinRaw : NaN;
+  const cotaMinPredio =
+    validCotas.length > 0 ? Math.min(...validCotas) : cotaMinLote;
+
+  if (!Number.isFinite(cotaMinLote) || !Number.isFinite(cotaMinPredio)) {
+    return {
+      found: false,
+      numeroLote: String(lotRow.numero_lote ?? targetNorm),
+      blockText: `La parcela #${String(lotRow.numero_lote ?? targetNorm)} no tiene registrada su cota mínima (cota_min_m) en D1. Indica que no es posible calcular la profundidad exacta aún e invita a revisar la ficha del lote en el plano o agendar visita. Prohibido inventar cifras.`,
+    };
+  }
+
+  const deltaCota = Math.max(0, cotaMinLote - cotaMinPredio);
+  const profundidadEstimadaM =
+    Math.round((pozoProfundidadBaseM + deltaCota * pozoFactorGradiente) * 10) / 10;
+  const costoReferencialClp = Math.round(profundidadEstimadaM * pozoCostoMetroClp);
+
+  const numDisplay = String(lotRow.numero_lote ?? targetNorm);
+  const cotaMaxVal = Number(lotRow.cota_max_m);
+  const cotaMaxInfo =
+    Number.isFinite(cotaMaxVal) && cotaMaxVal > 0 ? ` (cota máx. ${cotaMaxVal} m s.n.m.)` : '';
+
+  return {
+    found: true,
+    numeroLote: numDisplay,
+    blockText: [
+      `- Parcela consultada: #${numDisplay}`,
+      `- Cota mínima de la parcela (cota_min_m): ${cotaMinLote} m s.n.m.${cotaMaxInfo}`,
+      `- Cota mínima del predio (referencia D1): ${cotaMinPredio} m s.n.m.`,
+      `- Diferencia altimétrica: ${deltaCota.toLocaleString('es-CL', { maximumFractionDigits: 2 })} m`,
+      `- Parámetros oficiales del proyecto en D1: profundidad base ${pozoProfundidadBaseM} m, factor gradiente ${pozoFactorGradiente}, valor por metro $${Math.round(pozoCostoMetroClp).toLocaleString('es-CL')} CLP/m.`,
+      `- PROFUNDIDAD ESTIMADA EXACTA: ${profundidadEstimadaM.toLocaleString('es-CL', { maximumFractionDigits: 1 })} metros`,
+      `- COSTO REFERENCIAL EXACTO: $${costoReferencialClp.toLocaleString('es-CL')} CLP`,
+      `- INSTRUCCIÓN ESTRICTA: Responde usando EXACTAMENTE ${profundidadEstimadaM.toLocaleString('es-CL', { maximumFractionDigits: 1 })} m y $${costoReferencialClp.toLocaleString('es-CL')} CLP como estimación técnica referencial (aclarando que la profundidad definitiva en terreno se confirma con estudio hidrogeológico/geofísico). PROHIBIDO inventar, redondear distinto o mencionar cualquier otra cifra de profundidad o costo.`,
+    ].join('\n'),
+  };
+}
+
+function shouldEscalateToLiveLayer(normalizedQuery: string, rawMessage = ''): boolean {
   const padded = ` ${normalizedQuery} `;
+  if (detectWaterQuery(normalizedQuery) && extractMentionedLotNumber(rawMessage)) {
+    return true;
+  }
   return LIVE_QUERY_TRIGGERS.some((trigger) => {
-    if (trigger.endsWith(' ')) {
-      return normalizedQuery.includes(trigger);
-    }
-    return normalizedQuery.includes(trigger) || padded.includes(` ${trigger} `);
+    const cleanTrigger = normalizeText(trigger);
+    return containsWholePhrase(padded, cleanTrigger);
   });
 }
 
 function findBestCapa2Match(
   normalizedQuery: string,
-  memoriaRows: Array<{ pregunta_clave?: string; respuesta_entrenada?: string; valoracion?: number }>
-): { pregunta_clave: string; respuesta_entrenada: string } | null {
+  memoriaRows: MemoriaRow[]
+): { pregunta_clave: string; respuesta_entrenada: string; categoria: string } | null {
   if (!normalizedQuery || memoriaRows.length === 0) return null;
 
+  const paddedQuery = ` ${normalizedQuery} `;
   const userKeywords = extractMeaningfulKeywords(normalizedQuery);
   const userKeywordSet = new Set(userKeywords);
-  const userQueryClean = userKeywords.join(' ');
+  const paddedCleanQuery = ` ${userKeywords.join(' ')} `;
 
   let bestScore = 0;
-  let bestRow: { pregunta_clave: string; respuesta_entrenada: string } | null = null;
+  let bestRow: { pregunta_clave: string; respuesta_entrenada: string; categoria: string } | null =
+    null;
 
   for (const row of memoriaRows) {
-    const rawKeys = String(row.pregunta_clave || '').trim();
-    const reply = String(row.respuesta_entrenada || '').trim();
-    if (!rawKeys || !reply) continue;
+    if (row.aprobada !== undefined && Number(row.aprobada) !== 1) continue;
 
-    const phrases = rawKeys
-      .split(',')
-      .map((p) => normalizeForMatch(p))
+    const rawKeys = String(row.pregunta_clave || '').trim();
+    const rawVars = String(row.variaciones || '').trim();
+    const rawCat = String(row.categoria || '').trim();
+    const reply = String(row.respuesta_entrenada || '').trim();
+    if ((!rawKeys && !rawVars) || !reply) continue;
+
+    const keyAndVarPhrases = [...rawKeys.split(','), ...rawVars.split(',')]
+      .map((p) => normalizeText(p))
       .filter((p) => p.length >= 2);
 
+    const normalizedCat = normalizeText(rawCat);
     const valBonus = Math.max(0, Number(row.valoracion ?? 1));
     let rowScore = 0;
 
-    for (const phrase of phrases) {
+    for (const phrase of keyAndVarPhrases) {
       const phraseKeywords = extractMeaningfulKeywords(phrase);
       const phraseClean = phraseKeywords.join(' ');
 
+      // Comparación de términos/frases completas para evitar falsos positivos de subcadenas
       if (
-        phrase.length >= 3 &&
-        (normalizedQuery.includes(phrase) || (phraseClean.length >= 3 && userQueryClean.includes(phraseClean)))
+        phrase.length >= 2 &&
+        (containsWholePhrase(paddedQuery, phrase) ||
+          (phraseClean.length >= 2 && containsWholePhrase(paddedCleanQuery, phraseClean)))
       ) {
         rowScore = Math.max(rowScore, 100 + phrase.length + valBonus);
         continue;
@@ -278,15 +465,29 @@ function findBestCapa2Match(
         if (userKeywordSet.has(kw)) matched += 1;
       }
       if (matched === phraseKeywords.length) {
-        rowScore = Math.max(rowScore, 60 + matched * 10 + valBonus);
+        rowScore = Math.max(rowScore, 65 + matched * 10 + valBonus);
       } else if (phraseKeywords.length >= 2 && matched / phraseKeywords.length >= 0.7) {
-        rowScore = Math.max(rowScore, 30 + matched * 10 + valBonus);
+        rowScore = Math.max(rowScore, 35 + matched * 10 + valBonus);
+      }
+    }
+
+    if (normalizedCat && !GENERIC_CATEGORIES.has(normalizedCat)) {
+      const catMatchesWhole = containsWholePhrase(paddedQuery, normalizedCat);
+      if (catMatchesWhole) {
+        if (rowScore > 0) {
+          rowScore += 12;
+        } else {
+          const catKeywords = extractMeaningfulKeywords(normalizedCat);
+          if (catKeywords.length > 0 && catKeywords.every((kw) => userKeywordSet.has(kw))) {
+            rowScore = Math.max(rowScore, 40 + catKeywords.length * 5 + valBonus);
+          }
+        }
       }
     }
 
     if (rowScore > bestScore) {
       bestScore = rowScore;
-      bestRow = { pregunta_clave: rawKeys, respuesta_entrenada: reply };
+      bestRow = { pregunta_clave: rawKeys, respuesta_entrenada: reply, categoria: rawCat };
     }
   }
 
@@ -419,6 +620,8 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
 
     const preguntaClave = String(body?.pregunta_clave || '').trim().slice(0, 240);
     const respuestaEntrenada = String(body?.respuesta_entrenada || '').trim().slice(0, 2000);
+    const categoria = String(body?.categoria || '').trim().slice(0, 80);
+    const variaciones = String(body?.variaciones || '').trim().slice(0, 500);
 
     if (preguntaClave.length < 3 || respuestaEntrenada.length < 5) {
       return jsonResponse(
@@ -434,10 +637,10 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       if (Number.isInteger(editId) && editId > 0) {
         await env.DB.prepare(
           `UPDATE asistente_memoria
-           SET pregunta_clave = ?, respuesta_entrenada = ?, aprobada = ?
+           SET pregunta_clave = ?, respuesta_entrenada = ?, categoria = ?, variaciones = ?, aprobada = ?
            WHERE id = ?`
         )
-          .bind(preguntaClave, respuestaEntrenada, aprobada, editId)
+          .bind(preguntaClave, respuestaEntrenada, categoria, variaciones, aprobada, editId)
           .run();
 
         return jsonResponse({
@@ -446,15 +649,17 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
           updated: true,
           pregunta_clave: preguntaClave,
           respuesta_entrenada: respuestaEntrenada,
+          categoria,
+          variaciones,
           aprobada,
         });
       }
 
       const insertRes = await env.DB.prepare(
-        `INSERT INTO asistente_memoria (pregunta_clave, respuesta_entrenada, aprobada, valoracion)
-         VALUES (?, ?, 1, 1)`
+        `INSERT INTO asistente_memoria (pregunta_clave, respuesta_entrenada, categoria, variaciones, aprobada, valoracion)
+         VALUES (?, ?, ?, ?, ?, 1)`
       )
-        .bind(preguntaClave, respuestaEntrenada)
+        .bind(preguntaClave, respuestaEntrenada, categoria, variaciones, aprobada)
         .run();
 
       const memoriaId = insertRes?.meta?.last_row_id ?? null;
@@ -463,7 +668,9 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         id: memoriaId,
         pregunta_clave: preguntaClave,
         respuesta_entrenada: respuestaEntrenada,
-        aprobada: 1,
+        categoria,
+        variaciones,
+        aprobada,
       });
     } catch (err) {
       console.error('Error guardando en asistente_memoria:', err);
@@ -479,14 +686,16 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }
     try {
       const memRes = await env.DB.prepare(
-        `SELECT id, pregunta_clave, respuesta_entrenada, aprobada, valoracion, created_at
+        `SELECT id, pregunta_clave, respuesta_entrenada, categoria, variaciones, aprobada, valoracion, created_at
          FROM asistente_memoria
-         ORDER BY id DESC`
+         ORDER BY aprobada ASC, id DESC`
       ).all<Record<string, unknown>>();
       const items = (memRes.results || []).map((r) => ({
         id: Number(r.id),
         pregunta_clave: String(r.pregunta_clave || ''),
         respuesta_entrenada: String(r.respuesta_entrenada || ''),
+        categoria: String(r.categoria || ''),
+        variaciones: String(r.variaciones || ''),
         aprobada: Number(r.aprobada ?? 0) === 1 ? 1 : 0,
         valoracion: Number(r.valoracion ?? 1),
         created_at: String(r.created_at || ''),
@@ -536,34 +745,38 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }
 
     // 2. Leer memoria aprobada
-    let memoriaRows: Array<{ pregunta_clave?: string; respuesta_entrenada?: string; valoracion?: number }> = [];
+    let memoriaRows: MemoriaRow[] = [];
     try {
       const memRes = await env.DB.prepare(
-        `SELECT pregunta_clave, respuesta_entrenada, valoracion
+        `SELECT pregunta_clave, respuesta_entrenada, categoria, variaciones, aprobada, valoracion
          FROM asistente_memoria
          WHERE aprobada = 1
          ORDER BY valoracion DESC, id DESC
          LIMIT 60`
-      ).all<{ pregunta_clave?: string; respuesta_entrenada?: string; valoracion?: number }>();
+      ).all<MemoriaRow>();
       memoriaRows = Array.isArray(memRes.results) ? memRes.results : [];
     } catch {
       memoriaRows = [];
     }
 
-    // 3. Capa 2: Fast-Path
-    const normalizedQuery = normalizeForMatch(userMessage);
-    if (!shouldEscalateToLiveLayer(normalizedQuery)) {
+    // 3. Capa 2: Fast-Path normalizado (solo aprobada = 1; escala si pregunta agua/pozo por lote específico)
+    const normalizedQuery = normalizeText(userMessage);
+    const isWaterQuery = detectWaterQuery(normalizedQuery);
+    const mentionedLotForPozo = isWaterQuery ? extractMentionedLotNumber(userMessage) : null;
+
+    if (!shouldEscalateToLiveLayer(normalizedQuery, userMessage)) {
       const capa2Hit = findBestCapa2Match(normalizedQuery, memoriaRows);
       if (capa2Hit) {
         return jsonResponse({
           ok: true,
           reply: capa2Hit.respuesta_entrenada,
           capa: 2,
+          ...(capa2Hit.categoria ? { categoria: capa2Hit.categoria } : {}),
         });
       }
     }
 
-    // 4. Capa 3: Gemini / Workers AI con inventario en vivo de parcelas
+    // 4. Capa 3: Gemini / Workers AI con inventario en vivo de parcelas y cálculo exacto de pozo si aplica
     const apiKey = String(env.GEMINI_API_KEY || '').trim();
     if (!apiKey && !env.AI) {
       return jsonResponse(
@@ -575,9 +788,15 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }
 
     let parcelasSummary = 'Información de stock individual no disponible en este instante; consulta el plano interactivo.';
+    let pozoContext: PozoCalculationContext | null = null;
     try {
       const pRes = await env.DB.prepare(`SELECT * FROM parcelas`).all<Record<string, unknown>>();
       const rows = Array.isArray(pRes.results) ? pRes.results : [];
+
+      if (mentionedLotForPozo) {
+        pozoContext = buildPozoCalculationContext(mentionedLotForPozo, proj, rows);
+      }
+
       const disponibles = rows.filter((r) => {
         const est = String(r.estado || '').trim().toLowerCase();
         return est.startsWith('disponib');
@@ -602,9 +821,21 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       }
     } catch {
       parcelasSummary = 'No fue posible consultar el inventario en vivo.';
+      if (mentionedLotForPozo) {
+        pozoContext = {
+          found: false,
+          numeroLote: mentionedLotForPozo,
+          blockText: `No fue posible consultar D1 para calcular el pozo del lote #${mentionedLotForPozo}. Prohibido inventar profundidad o costos.`,
+        };
+      }
     }
 
-    const systemInstruction = buildSystemInstruction(memoriaRows, parcelasSummary, proj);
+    const systemInstruction = buildSystemInstruction(
+      memoriaRows,
+      parcelasSummary,
+      proj,
+      pozoContext
+    );
 
     const rawHistory = Array.isArray(body?.history) ? (body.history as ChatHistoryMessage[]) : [];
     const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
