@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Send } from 'lucide-react';
 import type { LoteRecord, ProjectConfig } from '../types/parcela';
 import { getStoredReferralEmail } from '../utils/referral';
@@ -36,11 +36,31 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
   ].filter(Boolean);
   const locationLabel = locationParts.length > 1 ? locationParts.join(' · ') : '';
 
+  const lotesSeleccionables = useMemo(
+    () =>
+      lotes.filter(
+        (lote) => String(lote.estado || '').trim().toLowerCase() !== 'vendido'
+      ),
+    [lotes]
+  );
+
   useEffect(() => {
     if (preselectedLote) {
-      setNumeroLote(preselectedLote);
+      const isSelectable = lotesSeleccionables.some((l) => l.numero_lote === preselectedLote);
+      setNumeroLote(
+        isSelectable || lotes.length === 0
+          ? preselectedLote
+          : lotesSeleccionables[0]?.numero_lote ?? 'General'
+      );
     }
-  }, [preselectedLote]);
+  }, [preselectedLote, lotesSeleccionables, lotes.length]);
+
+  useEffect(() => {
+    if (lotes.length === 0 || numeroLote === 'General') return;
+    if (!lotesSeleccionables.some((l) => l.numero_lote === numeroLote)) {
+      setNumeroLote(lotesSeleccionables[0]?.numero_lote ?? 'General');
+    }
+  }, [lotes.length, lotesSeleccionables, numeroLote]);
 
   useEffect(() => {
     if (prefilledMessage?.text) {
@@ -206,7 +226,7 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
                       onChange={(e) => setNumeroLote(e.target.value)}
                       className="theme-input w-full px-3.5 py-2.5 text-sm bg-stone-50/70 border border-stone-200/80 rounded-xl text-stone-900"
                     >
-                      {lotes.map((l) => (
+                      {lotesSeleccionables.map((l) => (
                         <option key={l.numero_lote} value={l.numero_lote}>
                           Lote {l.numero_lote} · {l.estado}
                         </option>
