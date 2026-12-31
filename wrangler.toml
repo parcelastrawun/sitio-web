@@ -13,3 +13,6 @@ bucket_name = "paracelatrawun-media"
 
 [ai]
 binding = "AI"
+
+[vars]
+PARCELAS_ADMIN_KEY = "ANIDA2026"
