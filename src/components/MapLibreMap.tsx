@@ -8,6 +8,7 @@ import type {
   LoteRecord,
   ParcelaFeature,
   ParcelaFeatureCollection,
+  PuntoMapa360,
   TipoParcelaFilter,
 } from '../types/parcela';
 import {
@@ -64,6 +65,9 @@ interface MapLibreMapProps {
   centroLng?: number;
   isFullscreen?: boolean;
   ufRate?: number;
+  puntosMapa360?: PuntoMapa360[];
+  showTour360Layer?: boolean;
+  onSelectPuntoMapa360?: (pin: PuntoMapa360) => void;
   onSelectLote: (numeroLote: string) => void;
 }
 
@@ -207,6 +211,9 @@ export function MapLibreMap({
   centroLng,
   isFullscreen,
   ufRate,
+  puntosMapa360,
+  showTour360Layer = false,
+  onSelectPuntoMapa360,
   onSelectLote,
 }: MapLibreMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -214,11 +221,14 @@ export function MapLibreMap({
   const styleLoadedRef = useRef(false);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const registeredIconsRef = useRef<Set<string>>(new Set());
+  const tour360MarkersRef = useRef<maplibregl.Marker[]>([]);
   const lastBoundsSignatureRef = useRef<string>('');
   const currentFilteredFeaturesRef = useRef<ParcelaFeature[]>([]);
 
   const onSelectRef = useRef(onSelectLote);
   onSelectRef.current = onSelectLote;
+  const onSelectPinRef = useRef(onSelectPuntoMapa360);
+  onSelectPinRef.current = onSelectPuntoMapa360;
 
   const latestPropsRef = useRef({
     geojson,
@@ -825,6 +835,8 @@ export function MapLibreMap({
       if (resizeObserver) {
         resizeObserver.disconnect();
       }
+      tour360MarkersRef.current.forEach((m) => m.remove());
+      tour360MarkersRef.current = [];
       popup.remove();
       popupRef.current = null;
       registeredIconsRef.current.clear();
@@ -877,6 +889,55 @@ export function MapLibreMap({
     if (!map) return;
     syncGpsData(map);
   }, [userPosition, guidedLoteNumber, geojson]);
+
+  // Render clickable 360° camera pin markers when Capa Tour 360° is active
+  useEffect(() => {
+    tour360MarkersRef.current.forEach((m) => m.remove());
+    tour360MarkersRef.current = [];
+
+    const map = mapRef.current;
+    if (!map || !showTour360Layer || !Array.isArray(puntosMapa360) || puntosMapa360.length === 0) {
+      return;
+    }
+
+    const nextMarkers: maplibregl.Marker[] = [];
+    for (const pin of puntosMapa360) {
+      const lat = Number(pin?.lat);
+      const lng = Number(pin?.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.title = pin.titulo || 'Punto 360°';
+      btn.setAttribute('aria-label', `Abrir vista 360°: ${pin.titulo || 'Punto panorámico'}`);
+      btn.style.cssText =
+        'width:34px;height:34px;border-radius:9999px;background:#111827;color:#34D399;border:2px solid #FFFFFF;box-shadow:0 6px 18px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform 0.15s ease;';
+      btn.innerHTML =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>';
+      btn.addEventListener('mouseenter', () => {
+        btn.style.transform = 'scale(1.12)';
+      });
+      btn.addEventListener('mouseleave', () => {
+        btn.style.transform = 'scale(1)';
+      });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onSelectPinRef.current?.(pin);
+      });
+
+      const marker = new maplibregl.Marker({ element: btn, anchor: 'center' })
+        .setLngLat([lng, lat])
+        .addTo(map);
+      nextMarkers.push(marker);
+    }
+
+    tour360MarkersRef.current = nextMarkers;
+
+    return () => {
+      nextMarkers.forEach((m) => m.remove());
+      tour360MarkersRef.current = [];
+    };
+  }, [puntosMapa360, showTour360Layer]);
 
   // Refit bounds when user clicks "Centrar" or changes environment filter
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Film, Play, Sparkles } from 'lucide-react';
+import { ExternalLink, Film, Globe, Play, Sparkles } from 'lucide-react';
 import type { VideoPromocional } from '../types/parcela';
 import {
   extractYouTubeVideoId,
@@ -16,6 +16,33 @@ function resolveCleanVideoId(video: VideoPromocional): string {
     extractYouTubeVideoId(video.video_id).videoId ??
     extractYouTubeVideoId(video.youtube_url).videoId ??
     String(video.video_id ?? '').trim()
+  );
+}
+
+function Video360ActionBar({ video, centered = false }: { video: VideoPromocional; centered?: boolean }) {
+  if (!video.es_360) return null;
+  const cleanId = resolveCleanVideoId(video);
+  const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(cleanId)}`;
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-3 pt-1.5 ${
+        centered ? 'justify-center' : 'justify-start'
+      }`}
+    >
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-emerald-800">
+        <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>VIDEO 360°</span>
+      </span>
+      <a
+        href={watchUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-900 transition-colors"
+      >
+        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>Abrir experiencia 360° interactiva en YouTube</span>
+      </a>
+    </div>
   );
 }
 
@@ -103,6 +130,7 @@ function LayoutOneVideo({ video }: { video: VideoPromocional }) {
             {video.descripcion}
           </p>
         )}
+        <Video360ActionBar video={video} centered />
       </div>
     </div>
   );
@@ -154,6 +182,7 @@ function LayoutTwoVideos({ videos }: { videos: VideoPromocional[] }) {
                   </p>
                 )}
               </div>
+              <Video360ActionBar video={video} />
             </div>
           </div>
         );
@@ -211,6 +240,7 @@ function LayoutThreeVideos({ videos }: { videos: VideoPromocional[] }) {
               {currentVideo.descripcion}
             </p>
           )}
+          <Video360ActionBar video={currentVideo} />
         </div>
       </div>
 
@@ -352,6 +382,7 @@ function LayoutFourPlusVideos({ videos }: { videos: VideoPromocional[] }) {
                 {currentVideo.descripcion}
               </p>
             )}
+            <Video360ActionBar video={currentVideo} />
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 text-xs font-semibold text-stone-500 bg-stone-50 px-3 py-1.5 rounded-lg border border-stone-200/70 self-start sm:self-auto">

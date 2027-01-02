@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
-import { Crosshair, Layers, LocateFixed } from 'lucide-react';
+import { Camera, Crosshair, Layers, LocateFixed } from 'lucide-react';
 import { AdminAuthModal, type AdminUser } from './components/AdminAuthModal';
 import { AmuleyLogo } from './components/AmuleyLogo';
 import { AvancesObraSection } from './components/AvancesObraSection';
@@ -22,6 +22,8 @@ import { ParcelMapPopup } from './components/ParcelMapPopup';
 import { QuickGuideModal } from './components/QuickGuideModal';
 import { TopMarqueeStrip } from './components/TopMarqueeStrip';
 import { VideosSection } from './components/VideosSection';
+import { Recorridos360Section } from './components/Recorridos360Section';
+const Tour360Viewer = lazy(() => import('./components/Tour360Viewer').then(m => ({ default: m.Tour360Viewer })));
 const Visor360Modal = lazy(() => import('./components/Visor360Modal').then(m => ({ default: m.Visor360Modal })));
 import { AsistenteParcelas } from './components/AsistenteParcelas';
 import { WhatsAppLeadModal } from './components/WhatsAppLeadModal';
@@ -40,7 +42,9 @@ import type {
   LoteRecord,
   ParcelaFeatureCollection,
   ProjectConfig,
+  PuntoMapa360,
   TipoParcelaFilter,
+  Tour360Escena,
 } from './types/parcela';
 import { evaluarPosicionEnLoteo } from './utils/herramientas';
 import {
@@ -240,6 +244,8 @@ export default function App() {
 
   // Modals & comparator state
   const [modal360Open, setModal360Open] = useState(false);
+  const [showTour360Layer, setShowTour360Layer] = useState(true);
+  const [activeMapPin, setActiveMapPin] = useState<PuntoMapa360 | null>(null);
   const [whatsappModalOpen, setWhatsappModalOpen] = useState(false);
   const [activeWhatsAppLoteNumber, setActiveWhatsAppLoteNumber] = useState<string | null>(null);
   const [cotizacionModalOpen, setCotizacionModalOpen] = useState(false);
@@ -1314,6 +1320,9 @@ export default function App() {
                   guidedLoteNumber={guidedLoteNumber}
                   centroLat={config.centro_lat}
                   centroLng={config.centro_lng}
+                  puntosMapa360={config.contenido_web?.puntos_mapa_360 ?? []}
+                  showTour360Layer={showTour360Layer}
+                  onSelectPuntoMapa360={(pin) => setActiveMapPin(pin)}
                   onSelectLote={(num) => {
                     setSelectedLoteNumber(num);
                     setMapPopupOpen(true);
@@ -1390,6 +1399,22 @@ export default function App() {
                       <Crosshair className="w-3.5 h-3.5 text-stone-600" aria-hidden="true" />
                       <span>Centrar</span>
                     </button>
+
+                    {(config.contenido_web?.puntos_mapa_360?.length ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTour360Layer((prev) => !prev)}
+                        aria-pressed={showTour360Layer}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer ${
+                          showTour360Layer
+                            ? 'theme-btn-primary shadow-xs'
+                            : 'text-stone-800 hover:bg-stone-200/60'
+                        }`}
+                      >
+                        <Camera className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Capa Tour 360°</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1552,6 +1577,12 @@ export default function App() {
           comuna={config.comuna}
         />
 
+        {/* Recorridos Virtuales 360° por Colecciones */}
+        <Recorridos360Section
+          recorridos={config.contenido_web?.recorridos_360}
+          brandName={config.brand_name}
+        />
+
         {/* 3. Bloque de Confianza y Formas de Pago ("Compra con tranquilidad") */}
         <ConfianzaPagoSection config={config} onScheduleVisit={() => scrollToSection('visita')} />
 
@@ -1626,8 +1657,69 @@ export default function App() {
           selectedLote?.vista_360_url ||
           '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg'
         }
+        fotos360={selectedLote?.fotos_360}
         onClose={() => setModal360Open(false)}
       />
+
+      {activeMapPin && (() => {
+        const allPins = config.contenido_web?.puntos_mapa_360 ?? [];
+        const allTours = config.contenido_web?.recorridos_360 ?? [];
+        const linkedTour = activeMapPin.recorrido_id
+          ? allTours.find((r) => r.id === activeMapPin.recorrido_id)
+          : undefined;
+        let pinEscenas: Tour360Escena[] = [];
+        let pinTitulo = activeMapPin.titulo || 'Punto 360° del Mapa';
+        let initialEscId: string | undefined;
+
+        if (linkedTour && Array.isArray(linkedTour.escenas) && linkedTour.escenas.length > 0) {
+          pinEscenas = linkedTour.escenas.filter((e) => Boolean(e?.url_360?.trim()));
+          pinTitulo = `${linkedTour.titulo} · ${activeMapPin.titulo}`;
+          if (activeMapPin.escena_id && pinEscenas.some((e) => e.id === activeMapPin.escena_id)) {
+            initialEscId = activeMapPin.escena_id;
+          }
+        } else if (activeMapPin.url_360?.trim()) {
+          pinEscenas = [
+            {
+              id: activeMapPin.id,
+              orden: 1,
+              titulo: activeMapPin.titulo || 'Vista Panorámica 360°',
+              descripcion_escena: activeMapPin.descripcion || '',
+              url_360: activeMapPin.url_360.trim(),
+              north_offset: Number(activeMapPin.north_offset ?? 0),
+              hotspots: [],
+            },
+          ];
+          initialEscId = activeMapPin.id;
+        }
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Vista 360° en mapa: ${activeMapPin.titulo}`}
+            className="fixed inset-0 z-[2000] bg-black/85 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5"
+            onClick={() => setActiveMapPin(null)}
+          >
+            <div
+              className="w-full max-w-6xl h-[88vh] max-h-[840px] rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-stone-950"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Suspense fallback={<div className="w-full h-full flex items-center justify-center text-sm text-white/75">Cargando visor 360°...</div>}>
+                <Tour360Viewer
+                  tituloColeccion={pinTitulo}
+                  escenas={pinEscenas}
+                  initialEscenaId={initialEscId}
+                  mapPins={allPins}
+                  activePinId={activeMapPin.id}
+                  onSelectMapPin={(nextPin) => setActiveMapPin(nextPin)}
+                  onClose={() => setActiveMapPin(null)}
+                  showRadar
+                />
+              </Suspense>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 4. Modal Inteligente de Captura Previa a WhatsApp */}
       <WhatsAppLeadModal

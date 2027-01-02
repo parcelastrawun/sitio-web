@@ -11,7 +11,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { LoteRecord, ParcelaFeature, ProjectConfig } from '../types/parcela';
+import type { LoteRecord, ParcelaFeature, ProjectConfig, Tour360Escena } from '../types/parcela';
 import {
   computeFeatureCentroid,
   computeLoteLivePrices,
@@ -31,6 +31,7 @@ import {
 import { getComparePopupButtonText } from '../utils/parcelTableCollapse';
 import { getReservationStatus } from '../utils/reservations';
 import { SolarArrayPreviewSvg } from './SolarArrayPreviewSvg';
+import { Tour360Viewer } from './Tour360Viewer';
 
 interface ParcelMapPopupProps {
   open: boolean;
@@ -74,6 +75,7 @@ export function ParcelMapPopup({
   const [activeToolTab, setActiveToolTab] = useState<'resumen' | 'pozo_cierre' | 'solar'>(
     'resumen'
   );
+  const [showInline360, setShowInline360] = useState(false);
   const [pozoMetersOverride, setPozoMetersOverride] = useState<{
     lote: string;
     meters: number;
@@ -106,6 +108,20 @@ export function ParcelMapPopup({
     () => (lote ? calcularEstimacionPozo(lote, lotes, config) : null),
     [lote, lotes, config]
   );
+
+  const lotEscenas360: Tour360Escena[] = useMemo(() => {
+    const valid = (lote?.fotos_360 ?? []).filter((f) => Boolean(f?.url_360?.trim()));
+    return valid.map((f, idx) => ({
+      id: f.id || `lot_${lote?.numero_lote ?? '0'}_${idx + 1}`,
+      orden: idx + 1,
+      titulo: f.titulo || `Toma 360° #${idx + 1}`,
+      descripcion_escena: `Vista panorámica Parcela #${lote?.numero_lote ?? ''}`,
+      url_360: f.url_360,
+      north_offset: Number(f.north_offset ?? 0),
+      hotspots: [],
+    }));
+  }, [lote?.fotos_360, lote?.numero_lote]);
+  const hasLot360 = lotEscenas360.length > 0;
 
   if (!open || !lote) return null;
 
@@ -209,6 +225,46 @@ export function ParcelMapPopup({
 
       {/* Subtle Scrollable Body */}
       <div className="amuley-subtle-scroll flex-1 overflow-y-auto px-5 py-4 space-y-4 text-stone-900">
+        {hasLot360 && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-stone-200/80 bg-stone-50/90">
+              <div className="flex items-center gap-2 min-w-0">
+                <Camera className="w-4 h-4 text-[#2D6A4F] shrink-0" aria-hidden="true" />
+                <span className="text-xs font-semibold text-stone-800 truncate">
+                  Vista 360° ({lotEscenas360.length})
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showInline360}
+                onClick={() => setShowInline360((prev) => !prev)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                  showInline360 ? 'theme-btn-primary' : 'bg-stone-300'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                    showInline360 ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {showInline360 && (
+              <div className="h-[240px] w-full rounded-xl overflow-hidden border border-stone-300/70 shadow-sm">
+                <Tour360Viewer
+                  tituloColeccion={`Parcela #${lote.numero_lote}`}
+                  escenas={lotEscenas360}
+                  embedded
+                  showRadar={false}
+                  onRequestExpand={onOpen360}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
         {resStatus && (
           <div
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border w-full ${

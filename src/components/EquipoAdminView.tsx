@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Calculator,
+  Camera,
   Check,
   Clock,
   Copy,
@@ -31,6 +32,7 @@ import { FinancialSummaryBar } from './FinancialSummaryBar';
 import { VideosYouTubeTab } from './VideosYouTubeTab';
 import { ColoresTemaTab } from './admin/ColoresTemaTab';
 import { PlanoGeoTab } from './admin/PlanoGeoTab';
+import { Recorridos360Tab } from './admin/Recorridos360Tab';
 import { DEFAULT_COMPRA_TRANQUILIDAD, DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
 import type {
   AvanceObraRecord,
@@ -41,6 +43,7 @@ import type {
   LegalDocSlotId,
   LoteRecord,
   ParcelaFeatureCollection,
+  ParcelaFoto360,
   ProjectConfig,
   PuntoInteresRecord,
   WebContentHeroHito,
@@ -68,6 +71,10 @@ import {
 import { buildSellerReferralLink } from '../utils/referral';
 import { getReservationStatus } from '../utils/reservations';
 import { resolveProjectCenterLatLng } from '../utils/osmPoiDetector';
+import {
+  uploadTour360Queue,
+  type Tour360QueueItemProgress,
+} from '../utils/tour360Optimizer';
 
 interface AdminUser {
   email: string;
@@ -161,7 +168,7 @@ export function EquipoAdminView({
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
-    'lotes' | 'plano' | 'content' | 'colores' | 'avances' | 'legal' | 'consultas'
+    'lotes' | 'plano' | 'content' | 'colores' | 'avances' | 'tour360' | 'legal' | 'consultas'
   >('lotes');
   const [selectedLote, setSelectedLote] = useState<string>(lotes[0]?.numero_lote ?? '1');
 
@@ -200,6 +207,10 @@ export function EquipoAdminView({
   const [cotaMax, setCotaMax] = useState('');
   const [pendiente, setPendiente] = useState('');
   const [notas, setNotas] = useState('');
+  const [fotos360Lote, setFotos360Lote] = useState<ParcelaFoto360[]>([]);
+  const [uploadingLot360, setUploadingLot360] = useState(false);
+  const [lot360Progress, setLot360Progress] = useState<Tour360QueueItemProgress | null>(null);
+  const lot360InputRef = useRef<HTMLInputElement | null>(null);
   const [savingLote, setSavingLote] = useState(false);
   const [loteStatusMsg, setLoteStatusMsg] = useState<string | null>(null);
 
@@ -1201,6 +1212,7 @@ export function EquipoAdminView({
       setCotaMax('');
       setPendiente('');
       setNotas('');
+      setFotos360Lote([]);
     }
   }, [config.id]);
 
@@ -1227,6 +1239,7 @@ export function EquipoAdminView({
     setCotaMax(String(current.cota_max_m));
     setPendiente(String(current.pendiente_pct));
     setNotas(current.notas);
+    setFotos360Lote(Array.isArray(current.fotos_360) ? current.fotos_360 : []);
   }, [selectedLote, lotes]);
 
   useEffect(() => {
@@ -1320,6 +1333,7 @@ export function EquipoAdminView({
         ? Math.max(0, parsedUtilRaw)
         : Math.max(0, roundTo2Decimals(parsedTotal - finalServ));
 
+      const currentLotObj = lotes.find((l) => l.numero_lote === selectedLote);
       await onSaveLote(selectedLote, {
         rol_sii: rolSii,
         estado,
@@ -1335,6 +1349,8 @@ export function EquipoAdminView({
         cota_max_m: Number(cotaMax),
         pendiente_pct: Number(pendiente),
         notas,
+        fotos_360: fotos360Lote,
+        vista_360_url: fotos360Lote[0]?.url_360 || currentLotObj?.vista_360_url || '',
       });
       setLoteStatusIsError(false);
       setLoteStatusMsg(`Parcela #${selectedLote} guardada en D1.`);
@@ -1343,6 +1359,52 @@ export function EquipoAdminView({
       setLoteStatusMsg(err instanceof Error ? err.message : 'Error al guardar cambios.');
     } finally {
       setSavingLote(false);
+    }
+  };
+
+  const handleUploadLot360Files = async (filesList: FileList | null) => {
+    if (!filesList || filesList.length === 0) return;
+    const files = Array.from(filesList).filter((f) =>
+      ['image/jpeg', 'image/webp', 'image/png'].includes(f.type)
+    );
+    if (files.length === 0) {
+      setLoteStatusIsError(true);
+      setLoteStatusMsg('Selecciona imágenes válidas (.jpg, .webp o .png).');
+      return;
+    }
+
+    setUploadingLot360(true);
+    setLoteStatusMsg(null);
+    setLoteStatusIsError(false);
+    try {
+      await uploadTour360Queue(files, authToken, {
+        proyectoId: config.id || 1,
+        onProgress: (p) => setLot360Progress(p),
+        onFileUploaded: (res) => {
+          const cleanName =
+            res.file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() ||
+            `Toma 360° Parcela #${selectedLote}`;
+          setFotos360Lote((prev) => [
+            ...prev,
+            {
+              id: `lot360_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              titulo: cleanName,
+              url_360: res.url,
+              north_offset: 0,
+            },
+          ]);
+        },
+      });
+      setLoteStatusIsError(false);
+      setLoteStatusMsg(
+        `Fotos 360° subidas a R2 para Parcela #${selectedLote}. Pulsa «Guardar Cambios» para confirmarlas en D1.`
+      );
+    } catch (err) {
+      setLoteStatusIsError(true);
+      setLoteStatusMsg(err instanceof Error ? err.message : 'Error al subir foto 360° de la parcela.');
+    } finally {
+      setUploadingLot360(false);
+      if (lot360InputRef.current) lot360InputRef.current.value = '';
     }
   };
 
@@ -1744,6 +1806,7 @@ export function EquipoAdminView({
                 ['content', 'Textos y Contenido Web'],
                 ['colores', 'Colores y Tema'],
                 ['avances', 'Avance de Obra y Videos'],
+                ['tour360', 'Recorridos Virtuales 360°'],
                 ['legal', 'Carpeta Legal'],
                 ['consultas', 'Leads'],
               ] as const
@@ -1762,6 +1825,15 @@ export function EquipoAdminView({
               </button>
             ))}
           </div>
+
+          {activeTab === 'tour360' && (
+            <Recorridos360Tab
+              config={config}
+              geojson={geojson}
+              authToken={authToken}
+              onSaveConfig={onSaveConfig}
+            />
+          )}
 
           {activeTab === 'plano' && (
             <PlanoGeoTab
@@ -3247,12 +3319,126 @@ export function EquipoAdminView({
                   />
                 </div>
 
+                {/* Fotos 360° individuales de la parcela (protegidas ante re-importación DXF) */}
+                <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Camera className="w-4 h-4 text-[#2D6A4F] shrink-0" aria-hidden="true" />
+                      <div>
+                        <p className="text-xs font-semibold text-zinc-900">
+                          Fotos 360° de Parcela #{selectedLote} ({fotos360Lote.length})
+                        </p>
+                        <p className="text-[11px] text-zinc-500">
+                          Activa el interruptor «Vista 360°» en la ficha pública. Protegidas al re-importar DXF.
+                        </p>
+                      </div>
+                    </div>
 
+                    <input
+                      ref={lot360InputRef}
+                      type="file"
+                      accept="image/jpeg,image/webp,image/png"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => handleUploadLot360Files(e.target.files)}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingLot360}
+                      onClick={() => lot360InputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 rounded-lg disabled:opacity-50 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{uploadingLot360 ? 'Optimizando/subiendo...' : 'Subir fotos 360°'}</span>
+                    </button>
+                  </div>
+
+                  {uploadingLot360 && lot360Progress && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] text-emerald-900">
+                        <span className="truncate">
+                          {lot360Progress.phase === 'optimizing' ? 'Optimizando' : 'Subiendo a R2'}{' '}
+                          ({lot360Progress.index + 1}/{lot360Progress.total}): {lot360Progress.filename}
+                        </span>
+                        <span className="font-mono-nums">{lot360Progress.percent}%</span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-emerald-200 overflow-hidden">
+                        <div
+                          className="h-full bg-[#2D6A4F] transition-all"
+                          style={{ width: `${lot360Progress.percent}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {fotos360Lote.length > 0 && (
+                    <div className="space-y-2">
+                      {fotos360Lote.map((f, idx) => (
+                        <div
+                          key={f.id || `${idx}`}
+                          className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2 rounded-lg border border-zinc-200 bg-white"
+                        >
+                          <img
+                            src={f.url_360}
+                            alt={f.titulo}
+                            className="w-16 h-9 object-cover rounded border border-zinc-200 shrink-0 bg-zinc-900"
+                          />
+                          <input
+                            type="text"
+                            value={f.titulo}
+                            onChange={(e) =>
+                              setFotos360Lote((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, titulo: e.target.value } : item
+                                )
+                              )
+                            }
+                            aria-label={`Título foto 360° ${idx + 1}`}
+                            className="flex-1 min-w-[140px] px-2 py-1 text-xs border border-zinc-300 rounded"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={359}
+                            value={f.north_offset ?? 0}
+                            onChange={(e) =>
+                              setFotos360Lote((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        north_offset: Math.max(
+                                          0,
+                                          Math.min(359, Number(e.target.value) || 0)
+                                        ),
+                                      }
+                                    : item
+                                )
+                              )
+                            }
+                            title="Offset Norte (°)"
+                            className="w-16 px-2 py-1 text-xs font-mono-nums border border-zinc-300 rounded"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFotos360Lote((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Eliminar foto 360°"
+                            className="p-1.5 text-zinc-400 hover:text-red-600 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <button
                     type="submit"
-                    disabled={savingLote}
+                    disabled={savingLote || uploadingLot360}
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                   >
                     <Check className="w-4 h-4" aria-hidden="true" />
