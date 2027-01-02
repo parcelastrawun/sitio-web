@@ -33,6 +33,11 @@ import {
   uploadTour360Queue,
   type Tour360QueueItemProgress,
 } from '../../utils/tour360Optimizer';
+import {
+  detectGpsFromTour360File,
+  parseCoordinatePairInput,
+  type DetectedGpsResult,
+} from '../../utils/gpsMetadata';
 import { Tour360Viewer } from '../Tour360Viewer';
 
 if (
@@ -107,6 +112,9 @@ export function Recorridos360Tab({
 
   // Map placement mode
   const [mapMode, setMapMode] = useState<'create' | 'move'>('create');
+  const [isDragOverPins, setIsDragOverPins] = useState<boolean>(false);
+  const [quickCoordInput, setQuickCoordInput] = useState<string>('');
+  const [quickCoordError, setQuickCoordError] = useState<string | null>(null);
 
   // Save state
   const [saving, setSaving] = useState<boolean>(false);
@@ -116,6 +124,7 @@ export function Recorridos360Tab({
 
   const batchInputRef = useRef<HTMLInputElement | null>(null);
   const pinImageInputRef = useRef<HTMLInputElement | null>(null);
+  const pinDropInputRef = useRef<HTMLInputElement | null>(null);
 
   // Sync only when switching project id
   useEffect(() => {
@@ -361,24 +370,109 @@ export function Recorridos360Tab({
     markDirty();
   };
 
+  const getFallbackMapCenter = (): { lat: number; lng: number } => {
+    if (
+      typeof config.centro_lat === 'number' &&
+      Number.isFinite(config.centro_lat) &&
+      typeof config.centro_lng === 'number' &&
+      Number.isFinite(config.centro_lng)
+    ) {
+      return { lat: config.centro_lat, lng: config.centro_lng };
+    }
+    if (geojson?.features?.length) {
+      try {
+        const [minLng, minLat, maxLng, maxLat] = turfBbox(geojson as unknown as GeoJSON.FeatureCollection);
+        if ([minLng, minLat, maxLng, maxLat].every(Number.isFinite)) {
+          return {
+            lat: Number(((minLat + maxLat) / 2).toFixed(6)),
+            lng: Number(((minLng + maxLng) / 2).toFixed(6)),
+          };
+        }
+      } catch {
+        // Use fallback below
+      }
+    }
+    return { lat: -34.415, lng: -71.9857 };
+  };
+
+  const flyAdminMapTo = (lat: number, lng: number) => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 16.5), duration: 700 });
+  };
+
+  const handleApplyQuickCoords = () => {
+    if (!activePin) return;
+    const parsed = parseCoordinatePairInput(quickCoordInput);
+    if (!parsed) {
+      setQuickCoordError('Formato inválido. Ejemplo: -34.48037, -71.95926');
+      return;
+    }
+    setQuickCoordError(null);
+    handleUpdatePin(activePin.id, {
+      lat: parsed.lat,
+      lng: parsed.lng,
+      gps_source: 'manual',
+    });
+    setQuickCoordInput('');
+    flyAdminMapTo(parsed.lat, parsed.lng);
+    setStatusIsError(false);
+    setStatusMsg(`Coordenadas aplicadas a "${activePin.titulo}" (${parsed.lat}, ${parsed.lng}).`);
+  };
+
   const handleUploadPinStandaloneImage = async (filesList: FileList | null) => {
     if (!filesList || filesList.length === 0 || !activePin) return;
     const file = filesList[0];
+    if (!['image/jpeg', 'image/webp', 'image/png'].includes(file.type)) {
+      setStatusIsError(true);
+      setStatusMsg('Selecciona una imagen válida (.jpg, .webp o .png).');
+      return;
+    }
+
     setPinUploading(true);
     setStatusMsg(null);
     setStatusIsError(false);
     try {
+      // Extraer GPS EXIF o coordenadas del nombre ANTES de redimensionar en <canvas>
+      const { detected, cleanTitle } = await detectGpsFromTour360File(file);
+
       const uploaded = await uploadTour360Queue([file], authToken, {
         proyectoId: config.id || 1,
         onProgress: (p) => setQueueProgress(p),
       });
+
       if (uploaded[0]?.url) {
-        handleUpdatePin(activePin.id, {
+        const isGenericTitle = /^Punto 360° #\d+$/.test((activePin.titulo || '').trim());
+        const patch: Partial<PuntoMapa360> = {
           url_360: uploaded[0].url,
           recorrido_id: '',
           escena_id: '',
-        });
-        setStatusMsg('Foto 360° independiente subida a R2. Guarda los cambios en D1.');
+          ...(isGenericTitle && cleanTitle ? { titulo: cleanTitle } : {}),
+        };
+
+        if (detected) {
+          patch.lat = detected.lat;
+          patch.lng = detected.lng;
+          patch.gps_source = detected.source;
+          if (detected.directionDeg !== undefined) {
+            patch.north_offset = detected.directionDeg;
+          }
+          flyAdminMapTo(detected.lat, detected.lng);
+          setStatusIsError(false);
+          setStatusMsg(
+            detected.source === 'exif'
+              ? `📍 Posicionado vía GPS EXIF (${detected.lat}, ${detected.lng}). Guarda los cambios en D1.`
+              : `📍 Posicionado vía nombre de archivo (${detected.lat}, ${detected.lng}). Guarda los cambios en D1.`
+          );
+        } else {
+          setStatusIsError(false);
+          setStatusMsg(
+            'Foto 360° subida a R2 sin GPS detectado. Puedes hacer clic en el mapa o pegar "lat, lng".'
+          );
+        }
+
+        handleUpdatePin(activePin.id, patch);
       }
     } catch (err) {
       setStatusIsError(true);
@@ -386,6 +480,97 @@ export function Recorridos360Tab({
     } finally {
       setPinUploading(false);
       if (pinImageInputRef.current) pinImageInputRef.current.value = '';
+    }
+  };
+
+  const handleAutoUploadPinFiles = async (filesList: FileList | null) => {
+    if (!filesList || filesList.length === 0) return;
+    const files = Array.from(filesList).filter((f) =>
+      ['image/jpeg', 'image/webp', 'image/png'].includes(f.type)
+    );
+    if (files.length === 0) {
+      setStatusIsError(true);
+      setStatusMsg('Selecciona o arrastra imágenes válidas (.jpg, .webp o .png).');
+      return;
+    }
+
+    setPinUploading(true);
+    setStatusMsg(null);
+    setStatusIsError(false);
+
+    // Extraer metadatos GPS (EXIF binario -> nombre de archivo) de cada archivo original ANTES de <canvas>
+    const metaByFile = new Map<File, { detected: DetectedGpsResult | null; cleanTitle: string }>();
+    for (const file of files) {
+      metaByFile.set(file, await detectGpsFromTour360File(file));
+    }
+
+    const fallbackCenter = getFallbackMapCenter();
+    let exifCount = 0;
+    let filenameCount = 0;
+    let manualCount = 0;
+    let lastPinId = '';
+    const lastCoordsRef: { value: { lat: number; lng: number } | null } = { value: null };
+
+    try {
+      await uploadTour360Queue(files, authToken, {
+        proyectoId: config.id || 1,
+        onProgress: (p) => setQueueProgress(p),
+        onFileUploaded: (res) => {
+          const meta = metaByFile.get(res.file);
+          const detected = meta?.detected ?? null;
+          const cleanTitle = meta?.cleanTitle || cleanTitleFromFilename(res.file.name);
+          const pinId = makeId('pin360');
+          lastPinId = pinId;
+
+          const lat = detected ? detected.lat : fallbackCenter.lat;
+          const lng = detected ? detected.lng : fallbackCenter.lng;
+          const gpsSource: PuntoMapa360['gps_source'] = detected ? detected.source : 'manual';
+
+          if (detected?.source === 'exif') exifCount += 1;
+          else if (detected?.source === 'filename') filenameCount += 1;
+          else manualCount += 1;
+
+          lastCoordsRef.value = { lat, lng };
+
+          setPuntosMapa((prev) => [
+            ...prev,
+            {
+              id: pinId,
+              titulo: cleanTitle,
+              descripcion: '',
+              lat,
+              lng,
+              north_offset: detected?.directionDeg ?? 0,
+              recorrido_id: '',
+              escena_id: '',
+              url_360: res.url,
+              gps_source: gpsSource,
+            },
+          ]);
+          setIsDirty(true);
+        },
+      });
+
+      if (lastPinId) setSelectedPinId(lastPinId);
+      if (lastCoordsRef.value) {
+        flyAdminMapTo(lastCoordsRef.value.lat, lastCoordsRef.value.lng);
+      }
+
+      const parts: string[] = [];
+      if (exifCount > 0) parts.push(`${exifCount} vía GPS EXIF`);
+      if (filenameCount > 0) parts.push(`${filenameCount} vía nombre de archivo`);
+      if (manualCount > 0) parts.push(`${manualCount} sin GPS (ubicar manualmente)`);
+
+      setStatusIsError(false);
+      setStatusMsg(
+        `📍 ${files.length} punto${files.length === 1 ? '' : 's'} 360° creado${files.length === 1 ? '' : 's'}: ${parts.join(', ')}. Recuerda guardar en D1.`
+      );
+    } catch (err) {
+      setStatusIsError(true);
+      setStatusMsg(err instanceof Error ? err.message : 'Error al subir fotografías 360° al mapa.');
+    } finally {
+      setPinUploading(false);
+      if (pinDropInputRef.current) pinDropInputRef.current.value = '';
     }
   };
 
@@ -499,7 +684,9 @@ export function Recorridos360Tab({
       const lng = Number(e.lngLat.lng.toFixed(6));
       if (mapModeRef.current === 'move' && selectedPinIdRef.current) {
         setPuntosMapa((prev) =>
-          prev.map((p) => (p.id === selectedPinIdRef.current ? { ...p, lat, lng } : p))
+          prev.map((p) =>
+            p.id === selectedPinIdRef.current ? { ...p, lat, lng, gps_source: 'manual' } : p
+          )
         );
         setMapMode('create');
         markDirty();
@@ -516,6 +703,7 @@ export function Recorridos360Tab({
             recorrido_id: recorridos[0]?.id ?? '',
             escena_id: recorridos[0]?.escenas?.[0]?.id ?? '',
             url_360: '',
+            gps_source: 'manual',
           };
           return [...prev, nextPin];
         });
@@ -1089,7 +1277,53 @@ export function Recorridos360Tab({
 
       {/* === SUB-TAB 2: PUNTOS 360° EN EL MAPA === */}
       {subTab === 'mapa' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-4">
+          {/* Dropzone inteligente: autoposiciona vía GPS EXIF o nombre de archivo antes de <canvas> */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragOverPins(true);
+            }}
+            onDragLeave={() => setIsDragOverPins(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragOverPins(false);
+              void handleAutoUploadPinFiles(e.dataTransfer.files);
+            }}
+            className={`rounded-xl border border-dashed p-4 transition-colors flex flex-wrap items-center justify-between gap-3 ${
+              isDragOverPins
+                ? 'border-emerald-600 bg-emerald-50/80'
+                : 'border-zinc-300 bg-white'
+            }`}
+          >
+            <div className="space-y-0.5 min-w-[220px] flex-1">
+              <p className="text-xs font-semibold text-zinc-900">
+                Subir fotos 360° con autoposición GPS (EXIF o nombre de archivo)
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Arrastra una o varias fotos aquí antes de comprimir. Detectamos GPS EXIF y, si fue editada en Photoshop, coordenadas en el nombre (ej. <span className="font-mono-nums">Mirador_-34.48037,-71.95926.jpg</span>).
+              </p>
+            </div>
+            <input
+              ref={pinDropInputRef}
+              type="file"
+              accept="image/jpeg,image/webp,image/png"
+              multiple
+              className="hidden"
+              onChange={(e) => void handleAutoUploadPinFiles(e.target.files)}
+            />
+            <button
+              type="button"
+              disabled={pinUploading}
+              onClick={() => pinDropInputRef.current?.click()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 rounded-lg disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{pinUploading ? 'Procesando fotos...' : 'Seleccionar fotos 360°'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-7 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <p className="text-zinc-600 font-medium">
@@ -1126,7 +1360,7 @@ export function Recorridos360Tab({
               </div>
               {puntosMapa.length === 0 ? (
                 <div className="p-5 text-center text-xs text-zinc-500">
-                  Haz clic en el mapa satelital para añadir tu primer pin 360°.
+                  Sube fotos 360° arriba o haz clic en el mapa satelital para añadir tu primer pin.
                 </div>
               ) : (
                 <div className="divide-y divide-zinc-200 max-h-52 overflow-y-auto">
@@ -1135,12 +1369,28 @@ export function Recorridos360Tab({
                     return (
                       <div
                         key={pin.id}
-                        onClick={() => setSelectedPinId(pin.id)}
+                        onClick={() => {
+                          setSelectedPinId(pin.id);
+                          setQuickCoordError(null);
+                          flyAdminMapTo(pin.lat, pin.lng);
+                        }}
                         className={`px-4 py-2.5 flex items-center justify-between gap-2 cursor-pointer text-xs ${
                           selected ? 'bg-emerald-50 font-semibold text-zinc-900' : 'hover:bg-zinc-50 text-zinc-700'
                         }`}
                       >
-                        <span className="truncate">{pin.titulo}</span>
+                        <div className="min-w-0">
+                          <span className="truncate block">{pin.titulo}</span>
+                          {pin.gps_source === 'exif' && (
+                            <span className="text-[10px] font-medium text-emerald-700 block">
+                              📍 Posicionado vía GPS EXIF
+                            </span>
+                          )}
+                          {pin.gps_source === 'filename' && (
+                            <span className="text-[10px] font-medium text-sky-700 block">
+                              📍 Posicionado vía nombre de archivo
+                            </span>
+                          )}
+                        </div>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1161,9 +1411,21 @@ export function Recorridos360Tab({
 
             {activePin && (
               <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
-                <h3 className="font-display text-sm font-bold text-zinc-900">
-                  Configuración del Pin 360°
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display text-sm font-bold text-zinc-900">
+                    Configuración del Pin 360°
+                  </h3>
+                  {activePin.gps_source === 'exif' && (
+                    <span className="text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-0.5">
+                      📍 Posicionado vía GPS EXIF
+                    </span>
+                  )}
+                  {activePin.gps_source === 'filename' && (
+                    <span className="text-[11px] font-medium text-sky-800 bg-sky-50 border border-sky-200 rounded-md px-2 py-0.5">
+                      📍 Posicionado vía nombre de archivo
+                    </span>
+                  )}
+                </div>
 
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 mb-1">Título</label>
@@ -1185,6 +1447,41 @@ export function Recorridos360Tab({
                   />
                 </div>
 
+                {/* Pegado rápido de par "lat, lng" */}
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-zinc-600">
+                    Pegar coordenadas juntas (lat, lng)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={quickCoordInput}
+                      onChange={(e) => {
+                        setQuickCoordInput(e.target.value);
+                        if (quickCoordError) setQuickCoordError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleApplyQuickCoords();
+                        }
+                      }}
+                      placeholder="-34.48037, -71.95926"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono-nums border border-zinc-300 rounded-lg"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleApplyQuickCoords}
+                      className="px-3 py-1.5 text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg cursor-pointer shrink-0"
+                    >
+                      Aplicar
+                    </button>
+                  </div>
+                  {quickCoordError && (
+                    <p className="text-[11px] text-red-700">{quickCoordError}</p>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[11px] font-medium text-zinc-600 mb-1">Lat</label>
@@ -1193,7 +1490,10 @@ export function Recorridos360Tab({
                       step="0.000001"
                       value={activePin.lat}
                       onChange={(e) =>
-                        handleUpdatePin(activePin.id, { lat: Number(e.target.value) || 0 })
+                        handleUpdatePin(activePin.id, {
+                          lat: Number(e.target.value) || 0,
+                          gps_source: 'manual',
+                        })
                       }
                       className="w-full px-2 py-1.5 text-xs font-mono-nums border border-zinc-300 rounded-lg"
                     />
@@ -1205,7 +1505,10 @@ export function Recorridos360Tab({
                       step="0.000001"
                       value={activePin.lng}
                       onChange={(e) =>
-                        handleUpdatePin(activePin.id, { lng: Number(e.target.value) || 0 })
+                        handleUpdatePin(activePin.id, {
+                          lng: Number(e.target.value) || 0,
+                          gps_source: 'manual',
+                        })
                       }
                       className="w-full px-2 py-1.5 text-xs font-mono-nums border border-zinc-300 rounded-lg"
                     />
@@ -1298,6 +1601,7 @@ export function Recorridos360Tab({
                 </div>
               </div>
             )}
+          </div>
           </div>
         </div>
       )}

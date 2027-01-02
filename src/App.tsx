@@ -244,7 +244,7 @@ export default function App() {
 
   // Modals & comparator state
   const [modal360Open, setModal360Open] = useState(false);
-  const [showTour360Layer, setShowTour360Layer] = useState(true);
+  const [showTour360Layer, setShowTour360Layer] = useState(false);
   const [activeMapPin, setActiveMapPin] = useState<PuntoMapa360 | null>(null);
   const [whatsappModalOpen, setWhatsappModalOpen] = useState(false);
   const [activeWhatsAppLoteNumber, setActiveWhatsAppLoteNumber] = useState<string | null>(null);

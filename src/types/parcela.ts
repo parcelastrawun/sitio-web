@@ -72,6 +72,7 @@ export interface PuntoMapa360 {
   escena_id?: string;
   url_360?: string;
   north_offset?: number;
+  gps_source?: 'exif' | 'filename' | 'manual';
 }
 
 export interface AvanceObraRecord {
