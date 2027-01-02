@@ -31,7 +31,7 @@ export function Recorridos360Section({
       className="theme-bg scroll-mt-24 py-16 sm:py-24 border-t border-stone-200/70"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="max-w-2xl mb-10 sm:mb-12 space-y-2.5">
+        <div className="text-center max-w-3xl mx-auto mb-10 sm:mb-14 space-y-2.5">
           <p className="theme-text-muted text-xs font-medium tracking-wide">
             Recorridos Virtuales 360° · {brandName}
           </p>
@@ -43,7 +43,15 @@ export function Recorridos360Section({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div
+          className={
+            visibleRecorridos.length === 1
+              ? 'max-w-2xl mx-auto'
+              : visibleRecorridos.length === 2
+              ? 'max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8'
+              : 'flex flex-wrap justify-center gap-6'
+          }
+        >
           {visibleRecorridos.map((rec) => {
             const validEscenas = rec.escenas.filter((e) => Boolean(e?.url_360?.trim()));
             const coverUrl = rec.portada_url?.trim() || validEscenas[0]?.url_360 || '';
@@ -55,7 +63,11 @@ export function Recorridos360Section({
                 key={rec.id}
                 type="button"
                 onClick={() => setOpenRecorridoId(rec.id)}
-                className="group theme-surface text-left rounded-2xl border border-stone-200/80 overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col"
+                className={`group theme-surface text-left rounded-2xl border border-stone-200/80 overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col ${
+                  visibleRecorridos.length >= 3
+                    ? 'w-full md:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1rem)]'
+                    : 'w-full'
+                }`}
               >
                 <div className="relative aspect-[16/10] w-full bg-stone-900 overflow-hidden">
                   {coverUrl ? (
