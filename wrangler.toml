@@ -11,5 +11,8 @@ database_id = "4a086ee0-1bb2-4411-9e00-b75d55af49ca"
 binding = "MEDIA_BUCKET"
 bucket_name = "paracelatrawun-media"
 
+[vars]
+PARCELAS_ADMIN_KEY = "ANIDA2026"
+
 [ai]
 binding = "AI"
