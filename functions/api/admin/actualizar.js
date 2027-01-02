@@ -259,6 +259,49 @@ export async function onRequestPost(context) {
     if (!isSafeImageUrl(vista360)) {
       return jsonResponse({ error: 'URL de vista 360 inválida.' }, 400);
     }
+
+    const parseFotos360Json = (raw) => {
+      if (typeof raw !== 'string' || !raw.trim()) return [];
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter((item) => item && typeof item.url_360 === 'string' && isSafeImageUrl(item.url_360.trim()))
+            .map((item, idx) => ({
+              id: String(item.id || `p360_${idx + 1}`).slice(0, 64),
+              titulo: String(item.titulo || `Vista 360° #${idx + 1}`).trim().slice(0, 120),
+              url_360: String(item.url_360).trim().slice(0, 400),
+              north_offset: Number.isFinite(Number(item.north_offset))
+                ? Math.round(Number(item.north_offset))
+                : 0,
+            }));
+        }
+      } catch {
+        // Ignorar JSON inválido
+      }
+      return [];
+    };
+
+    let nextFotos360 = parseFotos360Json(current.fotos_360_json);
+    if (Array.isArray(body?.fotos_360)) {
+      nextFotos360 = body.fotos_360
+        .slice(0, 20)
+        .filter((item) => item && typeof item.url_360 === 'string' && item.url_360.trim())
+        .map((item, idx) => {
+          const cleanUrl = String(item.url_360).trim().slice(0, 400);
+          return {
+            id: String(item.id || `p360_${Date.now()}_${idx + 1}`).slice(0, 64),
+            titulo: String(item.titulo || `Vista 360° #${idx + 1}`).trim().slice(0, 120),
+            url_360: cleanUrl,
+            north_offset: Number.isFinite(Number(item.north_offset))
+              ? Math.round(Number(item.north_offset))
+              : 0,
+          };
+        })
+        .filter((item) => isSafeImageUrl(item.url_360));
+    }
+    const nextFotos360Json = JSON.stringify(nextFotos360);
+
     const notas =
       typeof body?.notas === 'string'
         ? body.notas.trim().slice(0, 500)
@@ -294,7 +337,7 @@ export async function onRequestPost(context) {
          SET rol_sii = ?, estado = ?, precio_clp = ?, precio_uf = ?, precio_modo_master = ?, superficie_m2 = ?,
              superficie_util_m2 = ?, superficie_servidumbre_m2 = ?,
              orientacion = ?, topografia = ?, cota_min_m = ?, cota_max_m = ?,
-             pendiente_pct = ?, vista_360_url = ?, notas = ?, fecha_reserva = ?${clearReservaExtraSql}, updated_at = ?
+             pendiente_pct = ?, vista_360_url = ?, fotos_360_json = ?, notas = ?, fecha_reserva = ?${clearReservaExtraSql}, updated_at = ?
          ${whereClause}`
       )
         .bind(
@@ -312,6 +355,7 @@ export async function onRequestPost(context) {
           Math.round(cotaMaxM),
           Math.round(pendientePct * 10) / 10,
           vista360,
+          nextFotos360Json,
           notas,
           estado === 'Disponible' ? null : nextFechaReserva,
           now,
@@ -323,7 +367,7 @@ export async function onRequestPost(context) {
         `SELECT numero_lote, rol_sii, estado, precio_clp, precio_uf, precio_modo_master, superficie_m2,
                 superficie_util_m2, superficie_servidumbre_m2,
                 orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct,
-                rol_propio, vista_360_url, notas, fecha_reserva, updated_at
+                rol_propio, vista_360_url, fotos_360_json, notas, fecha_reserva, updated_at
          FROM parcelas
          ${whereClause}
          LIMIT 1`
@@ -354,6 +398,7 @@ export async function onRequestPost(context) {
           round2(Number(updated.superficie_servidumbre_m2 ?? servidumbreM2))
         ),
         rol_propio: Boolean(updated.rol_propio),
+        fotos_360: parseFotos360Json(updated.fotos_360_json),
         fecha_reserva:
           updated.estado === 'Reservado'
             ? updated.fecha_reserva || updated.updated_at || now
@@ -773,18 +818,25 @@ export async function onRequestPost(context) {
       ? JSON.stringify(nextCompraTranquilidad)
       : '';
 
-    let nextContenidoWeb = null;
-    if (body?.contenido_web && typeof body.contenido_web === 'object') {
-      nextContenidoWeb = body.contenido_web;
-    } else if (
+    let prevContenidoWeb = {};
+    if (
       typeof current.contenido_web_json === 'string' &&
       current.contenido_web_json.trim()
     ) {
       try {
-        nextContenidoWeb = JSON.parse(current.contenido_web_json);
+        const parsedPrev = JSON.parse(current.contenido_web_json);
+        if (parsedPrev && typeof parsedPrev === 'object') {
+          prevContenidoWeb = parsedPrev;
+        }
       } catch {
-        nextContenidoWeb = null;
+        prevContenidoWeb = {};
       }
+    }
+    let nextContenidoWeb = null;
+    if (body?.contenido_web && typeof body.contenido_web === 'object') {
+      nextContenidoWeb = { ...prevContenidoWeb, ...body.contenido_web };
+    } else if (Object.keys(prevContenidoWeb).length > 0) {
+      nextContenidoWeb = prevContenidoWeb;
     }
     const contenidoWebJson = nextContenidoWeb ? JSON.stringify(nextContenidoWeb) : '';
 
@@ -1226,6 +1278,17 @@ export async function onRequestPost(context) {
             superficie_servidumbre_m2: serv,
             superficie_util_m2: util,
             rol_propio: Boolean(r.rol_propio),
+            fotos_360: (() => {
+              if (typeof r.fotos_360_json === 'string' && r.fotos_360_json.trim()) {
+                try {
+                  const parsed = JSON.parse(r.fotos_360_json);
+                  if (Array.isArray(parsed)) return parsed;
+                } catch {
+                  // Ignorar
+                }
+              }
+              return [];
+            })(),
             fecha_reserva: estadoNorm === 'Reservado' ? r.fecha_reserva || r.updated_at || now : null,
           };
         }),
@@ -1245,19 +1308,31 @@ export async function onRequestPost(context) {
     }
   }
 
-  if (tipo === 'avance_upload_media' || tipo === 'upload_media') {
-    const filename = String(body?.filename || (tipo === 'avance_upload_media' ? 'avance.jpg' : 'media.jpg')).replace(
-      /[^a-zA-Z0-9._-]/g,
-      '_'
-    );
-    const contentType = String(body?.contentType || 'image/jpeg');
-    const base64Data = String(body?.base64Data || '');
+  if (tipo === 'avance_upload_media' || tipo === 'upload_media' || tipo === 'tour360_upload_media') {
+    const defaultName =
+      tipo === 'tour360_upload_media'
+        ? 'escena_360.jpg'
+        : tipo === 'avance_upload_media'
+        ? 'avance.jpg'
+        : 'media.jpg';
+    const filename = String(body?.filename || defaultName).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+    const contentType = String(body?.contentType || 'image/jpeg').trim().toLowerCase();
+    const base64Data = String(body?.base64Data || '').trim();
 
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
       return jsonResponse({ error: 'Formato de imagen no soportado (usa JPG, PNG o WebP).' }, 400);
     }
-    if (!base64Data || base64Data.length > 12_000_000) {
-      return jsonResponse({ error: 'Imagen vacía o demasiado pesada (máximo 8 MB).' }, 400);
+    const maxLen = tipo === 'tour360_upload_media' ? 16_500_000 : 12_000_000;
+    if (!base64Data || base64Data.length > maxLen) {
+      return jsonResponse(
+        {
+          error:
+            tipo === 'tour360_upload_media'
+              ? 'Imagen 360° vacía o demasiado pesada (máximo 12 MB tras optimización).'
+              : 'Imagen vacía o demasiado pesada (máximo 8 MB).',
+        },
+        400
+      );
     }
     if (!env.MEDIA_BUCKET) {
       return jsonResponse({ error: 'Binding MEDIA_BUCKET R2 no configurado.' }, 503);
@@ -1269,10 +1344,18 @@ export async function onRequestPost(context) {
       bytes[i] = binary.charCodeAt(i);
     }
 
-    const category = tipo === 'avance_upload_media' ? 'avances' : 'media';
+    const category =
+      tipo === 'tour360_upload_media'
+        ? 'tour360'
+        : tipo === 'avance_upload_media'
+        ? 'avances'
+        : 'media';
     const key = buildProjectR2Key(proyectoId, category, `${Date.now()}_${filename}`);
     await env.MEDIA_BUCKET.put(key, bytes, {
-      httpMetadata: { contentType },
+      httpMetadata: {
+        contentType,
+        ...(tipo === 'tour360_upload_media' ? { cacheControl: 'public, max-age=86400' } : {}),
+      },
     });
 
     return jsonResponse({

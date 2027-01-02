@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS parcelas (
   pendiente_pct REAL NOT NULL DEFAULT 4.5,
   rol_propio INTEGER NOT NULL DEFAULT 1,
   vista_360_url TEXT NOT NULL DEFAULT '',
+  fotos_360_json TEXT NOT NULL DEFAULT '[]',
   notas TEXT NOT NULL DEFAULT '',
   fecha_reserva TEXT,
   updated_at TEXT NOT NULL,

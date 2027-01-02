@@ -226,6 +226,28 @@ export async function onRequestGet(context) {
         pendiente_pct: Number(row.pendiente_pct ?? 4.5),
         rol_propio: row.rol_propio === undefined ? true : Boolean(row.rol_propio),
         vista_360_url: String(row.vista_360_url ?? ''),
+        fotos_360: (() => {
+          if (typeof row.fotos_360_json === 'string' && row.fotos_360_json.trim()) {
+            try {
+              const parsed = JSON.parse(row.fotos_360_json);
+              if (Array.isArray(parsed)) {
+                return parsed
+                  .filter((item) => item && typeof item.url_360 === 'string' && item.url_360.trim())
+                  .map((item, idx) => ({
+                    id: String(item.id || `p360_${idx + 1}`),
+                    titulo: String(item.titulo || `Vista 360° #${idx + 1}`),
+                    url_360: String(item.url_360).trim(),
+                    north_offset: Number.isFinite(Number(item.north_offset))
+                      ? Math.round(Number(item.north_offset))
+                      : 0,
+                  }));
+              }
+            } catch {
+              // Ignorar JSON inválido
+            }
+          }
+          return [];
+        })(),
         notas: String(row.notas ?? ''),
         fecha_reserva: fechaReserva,
         updated_at: String(row.updated_at ?? nowIso),

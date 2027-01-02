@@ -278,6 +278,7 @@ function getProjectPaths(proyectoId: number) {
     uploadsLegalDir: path.join(uploadBase, 'legales'),
     uploadsIaDir: path.join(uploadBase, 'ia'),
     uploadsMediaDir: path.join(uploadBase, 'media'),
+    uploadsTour360Dir: path.join(uploadBase, 'tour360'),
     uploadsPostventaDir: path.join(uploadBase, 'postventa'),
   };
 }
@@ -1806,6 +1807,22 @@ async function startServer() {
             typeof body.vista_360_url === 'string' && body.vista_360_url.trim()
               ? body.vista_360_url.trim().slice(0, 300)
               : current.vista_360_url,
+          fotos_360: Array.isArray(body.fotos_360)
+            ? body.fotos_360
+                .slice(0, 20)
+                .filter(
+                  (item: Record<string, unknown>) =>
+                    item && typeof item.url_360 === 'string' && String(item.url_360).trim()
+                )
+                .map((item: Record<string, unknown>, idx: number) => ({
+                  id: String(item.id || `p360_${Date.now()}_${idx + 1}`).slice(0, 64),
+                  titulo: String(item.titulo || `Vista 360° #${idx + 1}`).trim().slice(0, 120),
+                  url_360: String(item.url_360).trim().slice(0, 400),
+                  north_offset: Number.isFinite(Number(item.north_offset))
+                    ? Math.round(Number(item.north_offset))
+                    : 0,
+                }))
+            : current.fotos_360 ?? [],
           notas:
             typeof body.notas === 'string' ? body.notas.trim().slice(0, 500) : current.notas,
           fecha_reserva: nextFechaReserva,
@@ -2378,27 +2395,50 @@ async function startServer() {
         return;
       }
 
-      if (tipo === 'avance_upload_media' || tipo === 'upload_media') {
-        const rawName = String(
-          body.filename || (tipo === 'avance_upload_media' ? 'avance.jpg' : 'media.jpg')
-        ).replace(/[^a-zA-Z0-9._-]/g, '_');
-        const contentType = String(body.contentType || 'image/jpeg');
-        const base64Data = String(body.base64Data || '');
+      if (
+        tipo === 'avance_upload_media' ||
+        tipo === 'upload_media' ||
+        tipo === 'tour360_upload_media'
+      ) {
+        const defaultName =
+          tipo === 'tour360_upload_media'
+            ? 'escena_360.jpg'
+            : tipo === 'avance_upload_media'
+            ? 'avance.jpg'
+            : 'media.jpg';
+        const rawName = String(body.filename || defaultName)
+          .replace(/[^a-zA-Z0-9._-]/g, '_')
+          .slice(0, 120);
+        const contentType = String(body.contentType || 'image/jpeg').trim().toLowerCase();
+        const base64Data = String(body.base64Data || '').trim();
 
         if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
           res.status(400).json({ error: 'Formato de imagen no soportado (JPG, PNG o WebP).' });
           return;
         }
-        if (!base64Data || base64Data.length > 12_000_000) {
-          res.status(400).json({ error: 'Imagen vacía o demasiado pesada (máximo 8 MB).' });
+        const maxLen = tipo === 'tour360_upload_media' ? 16_500_000 : 12_000_000;
+        if (!base64Data || base64Data.length > maxLen) {
+          res.status(400).json({
+            error:
+              tipo === 'tour360_upload_media'
+                ? 'Imagen 360° vacía o demasiado pesada (máximo 12 MB).'
+                : 'Imagen vacía o demasiado pesada (máximo 8 MB).',
+          });
           return;
         }
 
         const targetDir =
-          tipo === 'avance_upload_media'
+          tipo === 'tour360_upload_media'
+            ? projectPaths.uploadsTour360Dir
+            : tipo === 'avance_upload_media'
             ? projectPaths.uploadsAvancesDir
             : projectPaths.uploadsMediaDir;
-        const folderSegment = tipo === 'avance_upload_media' ? 'avances' : 'media';
+        const folderSegment =
+          tipo === 'tour360_upload_media'
+            ? 'tour360'
+            : tipo === 'avance_upload_media'
+            ? 'avances'
+            : 'media';
 
         if (!fs.existsSync(targetDir)) {
           fs.mkdirSync(targetDir, { recursive: true });

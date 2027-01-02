@@ -86,6 +86,9 @@ export function buildProjectR2Key(proyectoId, category, filename = '') {
   if (category === 'ia') {
     return `proyectos/${safeId}/media/ia/${safeFile}`;
   }
+  if (category === 'tour360') {
+    return `proyectos/${safeId}/tour360/${safeFile}`;
+  }
   return `proyectos/${safeId}/media/${safeFile}`;
 }
 
@@ -256,6 +259,7 @@ export async function ensureMultiProyectoSchema(db) {
           pendiente_pct REAL NOT NULL DEFAULT 4.5,
           rol_propio INTEGER NOT NULL DEFAULT 1,
           vista_360_url TEXT NOT NULL DEFAULT '',
+          fotos_360_json TEXT NOT NULL DEFAULT '[]',
           notas TEXT NOT NULL DEFAULT '',
           fecha_reserva TEXT,
           updated_at TEXT NOT NULL,
@@ -264,6 +268,12 @@ export async function ensureMultiProyectoSchema(db) {
         )`
       )
       .run();
+
+    const parcInfo = await db.prepare(`PRAGMA table_info(parcelas)`).all();
+    const parcCols = new Set((parcInfo.results || []).map((c) => String(c.name || '')));
+    if (!parcCols.has('fotos_360_json')) {
+      await db.prepare(`ALTER TABLE parcelas ADD COLUMN fotos_360_json TEXT NOT NULL DEFAULT '[]'`).run();
+    }
   } catch {
     // Continuar
   }
