@@ -1575,12 +1575,16 @@ export default function App() {
           videos={config.videos_promocionales}
           brandName={config.brand_name}
           comuna={config.comuna}
+          titulo={config.contenido_web?.videos_titulo}
+          bajada={config.contenido_web?.videos_bajada}
         />
 
         {/* Recorridos Virtuales 360° por Colecciones */}
         <Recorridos360Section
           recorridos={config.contenido_web?.recorridos_360}
           brandName={config.brand_name}
+          titulo={config.contenido_web?.recorridos_360_titulo}
+          bajada={config.contenido_web?.recorridos_360_bajada}
         />
 
         {/* 3. Bloque de Confianza y Formas de Pago ("Compra con tranquilidad") */}

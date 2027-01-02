@@ -6,11 +6,19 @@ import { Tour360Viewer } from './Tour360Viewer';
 interface Recorridos360SectionProps {
   recorridos?: Recorrido360[];
   brandName?: string;
+  titulo?: string;
+  bajada?: string;
 }
+
+const DEFAULT_RECORRIDOS_TITULO = 'Explora cada sector en vista esférica interactiva';
+const DEFAULT_RECORRIDOS_BAJADA =
+  'Selecciona una colección para navegar sus tomas panorámicas conectadas, girar libremente en 360° y orientarte con la brújula y el radar.';
 
 export function Recorridos360Section({
   recorridos = [],
   brandName = 'el proyecto',
+  titulo,
+  bajada,
 }: Recorridos360SectionProps) {
   const [openRecorridoId, setOpenRecorridoId] = useState<string | null>(null);
 
@@ -25,6 +33,9 @@ export function Recorridos360Section({
   const activeRecorrido =
     visibleRecorridos.find((r) => r.id === openRecorridoId) ?? null;
 
+  const resolvedTitulo = titulo?.trim() || DEFAULT_RECORRIDOS_TITULO;
+  const resolvedBajada = bajada?.trim() || DEFAULT_RECORRIDOS_BAJADA;
+
   return (
     <section
       id="recorridos-360"
@@ -36,10 +47,10 @@ export function Recorridos360Section({
             Recorridos Virtuales 360° · {brandName}
           </p>
           <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-balance">
-            Explora cada sector en vista esférica interactiva
+            {resolvedTitulo}
           </h2>
           <p className="theme-text-muted text-sm sm:text-base leading-relaxed">
-            Selecciona una colección para navegar sus tomas panorámicas conectadas, girar libremente en 360° y orientarte con la brújula y el radar.
+            {resolvedBajada}
           </p>
         </div>
 

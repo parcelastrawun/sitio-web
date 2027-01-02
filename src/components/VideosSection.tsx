@@ -50,12 +50,18 @@ interface VideosSectionProps {
   videos?: VideoPromocional[];
   brandName?: string;
   comuna?: string;
+  titulo?: string;
+  bajada?: string;
 }
+
+const DEFAULT_VIDEOS_TITULO = 'Videos Promocionales y Recorridos en Terreno';
 
 export function VideosSection({
   videos = [],
   brandName = 'el proyecto',
   comuna,
+  titulo,
+  bajada,
 }: VideosSectionProps) {
   const activeVideos = sortVideos(videos.filter((v) => v.activo));
 
@@ -63,6 +69,11 @@ export function VideosSection({
   if (activeVideos.length === 0) {
     return null;
   }
+
+  const resolvedTitulo = titulo?.trim() || DEFAULT_VIDEOS_TITULO;
+  const resolvedBajada =
+    bajada?.trim() ||
+    `Descubre las vistas panorámicas, caminos de servidumbre, vegetación nativa y topografía real de ${brandName} a través de nuestros registros audiovisuales.`;
 
   return (
     <section id="videos" className="py-16 sm:py-24 bg-stone-50/60 border-t border-stone-200/60 scroll-mt-24">
@@ -74,10 +85,10 @@ export function VideosSection({
             <span>Recorrido Audiovisual{comuna?.trim() ? ` · ${comuna.trim()}` : ''}</span>
           </div>
           <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-stone-900 tracking-tight">
-            Videos Promocionales y Recorridos en Terreno
+            {resolvedTitulo}
           </h2>
           <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
-            Descubre las vistas panorámicas, caminos de servidumbre, vegetación nativa y topografía real de {brandName} a través de nuestros registros audiovisuales.
+            {resolvedBajada}
           </p>
         </div>
 

@@ -143,6 +143,10 @@ export interface WebContentConfig {
     email?: string;
     pie_legal?: string;
   };
+  videos_titulo?: string;
+  videos_bajada?: string;
+  recorridos_360_titulo?: string;
+  recorridos_360_bajada?: string;
   recorridos_360?: Recorrido360[];
   puntos_mapa_360?: PuntoMapa360[];
 }
